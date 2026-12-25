@@ -105,12 +105,19 @@ const BarangModal = ({ b, onClose }) => {
       KB.set(st => ({ barang: [...st.barang, { id, ...d, stok: 0 }] }));
       if (f.stokAwal > 0) { await KB.stokMove(id, f.stokAwal, "awal", "Stok awal", ""); await KB.journal(Date.now(), "", "Saldo awal persediaan " + d.nama, [{ a: "1301", d: f.stokAwal * (f.hargaBeli || 0) }, { a: "3101", k: f.stokAwal * (f.hargaBeli || 0) }], "awal"); }
     } else {
+      /* stock is valued at hargaBeli: a new cost price revalues what is on the shelf, so the ledger keeps matching the stock list */
+      const cur = KB.get().barang.find(x => x.id === b.id) || b, reval = Math.round((cur.stok || 0) * ((f.hargaBeli || 0) - (cur.hargaBeli || 0)));
+      if (mgr && reval) await KB.journal(Date.now(), cur.kode || "", "Penyesuaian nilai persediaan " + d.nama + " (harga beli " + KB.rp(cur.hargaBeli || 0) + " → " + KB.rp(f.hargaBeli || 0) + ")", reval > 0 ? [{ a: "1301", d: reval }, { a: "5102", k: reval }] : [{ a: "5102", d: -reval }, { a: "1301", k: -reval }], "opname");
       await KB.db().doc("barang/" + b.id).update(d);
       if (mgr && (b.hargaBeli !== f.hargaBeli || b.hargaJual !== f.hargaJual)) KB.audit("Ubah harga barang", d.nama, "beli " + KB.rp(b.hargaBeli) + "→" + KB.rp(f.hargaBeli) + ", jual " + KB.rp(b.hargaJual) + "→" + KB.rp(f.hargaJual));
     }
     KB.toast("Barang tersimpan"); onClose();
   };
-  const del = async () => { if (!await KB.confirm("Hapus " + b.nama + "?", (b.stok || 0) ? "Stok masih " + KB.qty(b.stok) + ". Lakukan stok opname ke 0 dulu supaya nilai persediaan di jurnal benar." : "Barang dihapus dari daftar.", "Hapus", true)) return; await KB.db().doc("barang/" + b.id).delete(); KB.audit("Hapus barang", b.nama); onClose(); };
+  const del = async () => {
+    if (b.stok || 0) return KB.toast("Stok " + b.nama + " masih " + KB.qty(b.stok) + ". Lakukan stok opname ke 0 dulu supaya nilai persediaan di jurnal tetap benar.");
+    const dipakai = s.wo.find(w => KB.isActive(w) && (w.items || []).some(i => i.tipe === "part" && i.refId === b.id && (i.qty || 0) > (i.keluar || 0)));
+    if (dipakai) return KB.toast(b.nama + " masih menunggu dikeluarkan di " + dipakai.no + ". Selesaikan atau ganti di WO itu dulu.");
+    if (!await KB.confirm("Hapus " + b.nama + "?", "Barang dihapus dari daftar.", "Hapus", true)) return; await KB.db().doc("barang/" + b.id).delete(); KB.audit("Hapus barang", b.nama); onClose(); };
   const can = s.canWrite && (mgr || !isNew);
   return html`<${KB.Modal} title=${isNew ? "Barang baru" : b.nama} sub=${isNew ? "" : "Stok sekarang " + KB.qty(b.stok) + " " + (b.satuan || "")} onClose=${onClose}
     foot=${can && html`${mgr && !isNew && html`<button class="btn danger" style="margin-right:auto" onClick=${del}>Hapus</button>`}<button class="btn" onClick=${onClose}>Batal</button><${KB.Btn} cls="pri" onClick=${save}>Simpan</${KB.Btn}>`}>
@@ -162,6 +169,8 @@ const POModal = ({ po, onClose }) => {
   const editable = isNew || f.status === "dipesan";
   const save = async () => {
     if (!f.supplierId) return KB.toast("Pilih supplier"); if (!f.items.length) return KB.toast("Tambahkan barang");
+    if (f.items.some(i => !(i.qty > 0))) return KB.toast("Jumlah setiap barang harus lebih dari 0");
+    if (f.items.some(i => !(i.harga > 0))) return KB.toast("Isi harga beli setiap barang");
     const d = { supplierId: f.supplierId, woNo: f.woNo.trim(), catatan: f.catatan, ppn: f.ppn, items: f.items, pajak: KB.taxCfg(s.cfg) };
     if (isNew) { const no = await KB.nextNo("PO"); await KB.db().doc("po/" + KB.uid()).set({ ...d, no, t: Date.now(), status: "dipesan", bayar: [], uid: (s.me || {}).id || "" }); KB.audit("Buat PO", no, KB.rp(t.total)); KB.toast(no + " dibuat"); }
     else { await KB.db().doc("po/" + po.id).update(d); KB.audit("Ubah PO", po.no); KB.toast("PO tersimpan"); }
@@ -174,7 +183,7 @@ const POModal = ({ po, onClose }) => {
   return html`<${KB.Modal} wide title=${isNew ? "Purchase order baru" : "PO " + po.no} sub=${isNew ? "" : "Status: " + po.status} onClose=${onClose}
     foot=${html`${!isNew && html`<button class="btn" style="margin-right:auto" onClick=${() => setMode("doc")}>Kirim ke supplier</button>`}
       ${!isNew && f.status === "dipesan" && s.canWrite && html`<button class="btn danger" onClick=${async () => { if (await KB.confirm("Batalkan PO?", "PO ditandai batal.", "Batalkan", true)) { await KB.db().doc("po/" + po.id).update({ status: "batal" }); onClose(); } }}>Batalkan PO</button>`}
-      ${!isNew && f.status === "dipesan" && s.canWrite && html`<button class="btn steel" onClick=${() => setMode("terima")}>Terima barang</button>`}
+      ${!isNew && f.status === "dipesan" && s.canWrite && html`<button class="btn steel" onClick=${() => JSON.stringify(f.items) !== JSON.stringify(po.items) ? KB.toast("Simpan perubahan PO dulu sebelum menerima barang") : setMode("terima")}>Terima barang</button>`}
       ${!isNew && f.status === "diterima" && mgr && s.canWrite && html`<button class="btn steel" onClick=${() => setMode("bayar")}>Bayar supplier</button>`}
       <button class="btn" onClick=${onClose}>Tutup</button>${editable && s.canWrite && html`<${KB.Btn} cls="pri" onClick=${save}>${isNew ? "Simpan PO" : "Simpan perubahan"}</${KB.Btn}>`}`}>
     <div class="g3">
@@ -205,7 +214,9 @@ const POModal = ({ po, onClose }) => {
 const TerimaModal = ({ po, onClose, onDone }) => {
   const [qty, setQty] = useState(po.items.map(i => i.qty)); const [faktur, setFaktur] = useState(""); const [noFp, setNoFp] = useState("");
   const go = async () => {
-    const t = Date.now(); let sub = 0; const items = po.items.map((i, k) => ({ ...i, qtyTerima: qty[k] }));
+    const t = Date.now(); let sub = 0; const items = po.items.map((i, k) => ({ ...i, qtyTerima: qty[k] || 0 }));
+    if (!items.some(i => i.qtyTerima > 0)) return KB.toast("Isi jumlah yang diterima minimal satu barang");
+    if (po.status !== "dipesan") return KB.toast(po.no + " sudah diterima sebelumnya");
     for (const i of items) {
       if (!(i.qtyTerima > 0)) continue;
       const b = KB.get().barang.find(x => x.id === i.barangId); if (!b) continue;
@@ -216,13 +227,17 @@ const TerimaModal = ({ po, onClose, onDone }) => {
     const ppn = po.ppn ? Math.round(sub * po.pajak.factor * po.pajak.rate / 100) : 0;
     await KB.journal(t, po.no, "Pembelian " + po.no, [{ a: "1301", d: sub }, { a: "1401", d: ppn }, { a: "2101", k: sub + ppn }], "po");
     await KB.db().doc("po/" + po.id).update({ status: "diterima", items: items.map(i => ({ ...i, qty: i.qtyTerima })), terima: { t, faktur, noFakturPajak: noFp, sub, ppn } });
-    KB.audit("Terima barang", po.no, KB.rp(sub + ppn)); KB.toast("Stok bertambah, utang ke supplier tercatat"); onClose(); onDone();
+    /* what did not arrive stays on order as a follow-up PO, so it is not forgotten */
+    const sisa = po.items.map((i, k) => ({ ...i, qty: Math.round(((i.qty || 0) - (qty[k] || 0)) * 1000) / 1000 })).filter(i => i.qty > 0);
+    let susulan = "";
+    if (sisa.length) { susulan = await KB.nextNo("PO"); await KB.db().doc("po/" + KB.uid()).set({ supplierId: po.supplierId, woNo: po.woNo || "", ppn: po.ppn, pajak: po.pajak, items: sisa, catatan: "Sisa pesanan " + po.no + (po.catatan ? " · " + po.catatan : ""), no: susulan, t, status: "dipesan", bayar: [], uid: (KB.get().me || {}).id || "" }); }
+    KB.audit("Terima barang", po.no, KB.rp(sub + ppn) + (susulan ? ", sisa dipesan di " + susulan : "")); KB.toast("Stok bertambah, utang ke supplier tercatat" + (susulan ? ". Barang yang belum datang dicatat di " + susulan : "")); onClose(); onDone();
   };
   return html`<${KB.Modal} title=${"Terima barang " + po.no} onClose=${onClose} foot=${html`<button class="btn" onClick=${onClose}>Batal</button><${KB.Btn} cls="pri" onClick=${go}>Simpan penerimaan</${KB.Btn}>`}>
     <table><thead><tr><th>Barang</th><th class="n">Dipesan</th><th class="n">Diterima</th></tr></thead><tbody>${po.items.map((i, k) => html`<tr key=${k}><td>${i.nama}</td><td class="n">${KB.qty(i.qty)}</td><td style="width:100px"><${KB.Qty} value=${qty[k]} onChange=${v => setQty(q => q.map((x, j) => j === k ? v : x))}/></td></tr>`)}</tbody></table>
     <div class="g2"><${KB.F} l="No. faktur / surat jalan supplier"><input value=${faktur} onChange=${e => setFaktur(e.target.value)}/></${KB.F}>
       ${po.ppn && html`<${KB.F} l="No. faktur pajak masukan"><input value=${noFp} onChange=${e => setNoFp(e.target.value)}/></${KB.F}>`}</div>
-    <p class="muted small">Harga beli rata-rata barang diperbarui otomatis (metode rata-rata tertimbang).</p>
+    <p class="muted small">Harga beli rata-rata barang diperbarui otomatis (metode rata-rata tertimbang). Barang yang belum datang otomatis dicatat sebagai PO susulan.</p>
   </${KB.Modal}>`;
 };
 

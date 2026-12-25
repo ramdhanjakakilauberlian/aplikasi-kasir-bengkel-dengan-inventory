@@ -9,10 +9,17 @@ let jCache = null, jListeners = new Set();
 KB.loadJournals = async (force) => {
   if (jCache && !force) return jCache;
   const s = KB.get();
-  const start = s.cfg.mulaiBuku ? KB.parseDate(s.cfg.mulaiBuku + "-01") : KB.monthStart(Date.now(), -11);
+  /* balances must start from the very first journal: without a set start month, look back 10 years and remember the first month found */
+  const start = s.cfg.mulaiBuku ? KB.parseDate(s.cfg.mulaiBuku + "-01") : KB.monthStart(Date.now(), -119);
   jCache = await KB.loadMonths("jurnal", start, Date.now() + KB.DAY);
+  if (!s.cfg.mulaiBuku && jCache.length && s.canWrite && KB.isManajer()) {
+    const m = jCache.reduce((a, j) => j._m < a ? j._m : a, jCache[0]._m);
+    KB.db().doc("cfg/toko").set({ ...KB.get().cfg, mulaiBuku: m }).catch(e => console.error(e));
+  }
   jListeners.forEach(f => f()); return jCache;
 };
+/* new journals from anywhere in the app show up without a manual reload */
+KB.onJournal = j => { if (!jCache) return; jCache = [...jCache, j].sort((a, b) => a.t - b.t); jListeners.forEach(f => f()); };
 const useJournals = () => {
   const [j, setJ] = useState(jCache); const [busy, setBusy] = useState(!jCache);
   useEffect(() => { const f = () => setJ(jCache); jListeners.add(f); if (!jCache) KB.loadJournals().then(() => setBusy(false)).catch(e => { console.error(e); setBusy(false); setJ([]); }); return () => jListeners.delete(f); }, []);

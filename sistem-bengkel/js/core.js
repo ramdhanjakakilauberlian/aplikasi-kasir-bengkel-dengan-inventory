@@ -158,13 +158,17 @@ KB.journal = async (t, ref, ket, lines, src) => {
   const D = KB.sum(lines, l => l.d), K = KB.sum(lines, l => l.k);
   if (D !== K) throw new Error("Jurnal tidak seimbang (" + KB.rp(D) + " vs " + KB.rp(K) + ")");
   if (KB.locked(t)) throw new Error("Periode " + KB.bulanNama(KB.mkey(t)) + " sudah ditutup. Minta manajer membuka kunci periode.");
-  await KB.db().collection("bulan/" + KB.mkey(t) + "/jurnal").doc().set({ t, ref: ref || "", ket, src: src || "", lines, uid: (store.state.me || {}).id || "" });
+  const j = { t, ref: ref || "", ket, src: src || "", lines, uid: (store.state.me || {}).id || "" };
+  const ref_ = KB.db().collection("bulan/" + KB.mkey(t) + "/jurnal").doc();
+  await ref_.set(j);
+  if (KB.onJournal) KB.onJournal({ id: ref_.id, _m: KB.mkey(t), ...j });
 };
 KB.loadMonths = async (sub, from, to, extra) => {
   const out = [];
   for (const m of KB.months(from, to)) {
     let q = KB.db().collection("bulan/" + m + "/" + sub).where("t", ">=", from).where("t", "<", to);
-    const s = await q.limit(1000).get();
+    const s = await q.limit(5000).get();
+    if (s.docs.length >= 5000) console.warn("Lebih dari 5000 " + sub + " di " + m + "; sebagian tidak termuat");
     s.docs.forEach(d => out.push({ id: d.id, _m: m, ...d.data() }));
   }
   return out.sort((a, b) => a.t - b.t);
@@ -263,6 +267,17 @@ KB.woStatus = async (wo, to, extra) => {
 KB.issueParts = async (wo, lineIds) => {
   const items = (wo.items || []).map(i => ({ ...i }));
   const t = Date.now(); let hpp = 0; const issued = [];
+  /* check every line first, so a shortage on one part never leaves another part half issued */
+  const perlu = {};
+  for (const i of items) {
+    if (i.tipe !== "part" || !i.refId || (lineIds && !lineIds.includes(i.id))) continue;
+    const need = Math.round(((i.qty || 0) - (i.keluar || 0)) * 1000) / 1000;
+    if (need <= 0) continue;
+    const b = store.state.barang.find(x => x.id === i.refId);
+    if (!b) throw new Error("Barang “" + i.nama + "” sudah tidak ada di daftar stok. Ganti item ini di estimasi.");
+    perlu[b.id] = (perlu[b.id] || 0) + need;
+    if ((b.stok || 0) < perlu[b.id]) throw new Error("Stok " + b.nama + " kurang (ada " + KB.qty(b.stok) + ", perlu " + KB.qty(perlu[b.id]) + "). Buat PO dulu.");
+  }
   for (const i of items) {
     if (i.tipe !== "part" || !i.refId || (lineIds && !lineIds.includes(i.id))) continue;
     const need = Math.round(((i.qty || 0) - (i.keluar || 0)) * 1000) / 1000;
