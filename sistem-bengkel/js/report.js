@@ -36,26 +36,68 @@ KB.alerts = s => {
   return out;
 };
 
+/* What the front desk should do next, one line per car or ticket. Lower `u` = more urgent:
+   people standing in the workshop first (queue, cashier), then paperwork, then waiting on others. */
+KB.langkah = (w, s) => {
+  const now = Date.now(), st = w.status, revisi = w.approval && w.approval.revisi;
+  if (revisi && KB.isActive(w)) return { u: 3, t: "Minta persetujuan tambahan", d: "Ada item baru setelah pelanggan setuju", aksi: "Minta setuju" };
+  if (st === "booking") return KB.sod(w.jadwal || 0) === KB.sod(now) ? { u: 6, t: "Booking hari ini, tunggu datang", d: "Jadwal " + KB.jam(w.jadwal), aksi: "Buka" } : null;
+  if (st === "diterima") return { u: 2, t: "Foto kondisi mobil, lalu buat estimasi", d: "Diterima " + KB.durasi(now - (w.tStatus || w.tMasuk)) + " lalu", aksi: "Foto & estimasi", tab: "foto" };
+  if (st === "estimasi") return (w.items || []).length ? { u: 2, t: "Kirim estimasi ke pelanggan", d: "Estimasi " + KB.rp(KB.woCalc(w).total) + " belum dikirim", aksi: "Kirim" } : { u: 2, t: "Isi estimasi biaya", d: "Belum ada item jasa / sparepart", aksi: "Isi estimasi", tab: "estimasi" };
+  if (st === "menunggu") return { u: 5, t: "Tunggu jawaban pelanggan", d: "Estimasi dikirim " + KB.durasi(now - (w.tKirimEstimasi || w.tStatus)) + " lalu", aksi: "Catat jawaban" };
+  if (st === "antre") return { u: 3, t: "Keluarkan part & mulai kerjakan", d: "Sudah disetujui", aksi: "Mulai" };
+  if (st === "qc") return { u: 3, t: "Periksa hasil kerja (QC)", d: "Mekanik sudah selesai", aksi: "Cek QC", tab: "kerja" };
+  if (st === "selesai") {
+    if (!w.invoice) return { u: 1, t: "Buat invoice", d: "Mobil selesai dikerjakan", aksi: "Buat invoice", tab: "invoice" };
+    const pel = KB.tagihan(w).find(x => x.pihak === "pelanggan");
+    if (pel && pel.sisa > 0) return { u: 1, t: "Terima pembayaran", d: "Sisa " + KB.rp(pel.sisa), aksi: "Terima bayar", tab: "invoice" };
+    return { u: 1, t: "Serahkan kendaraan ke pelanggan", d: "Tagihan pelanggan lunas", aksi: "Serah terima" };
+  }
+  return null; /* in production: the board shows it, nothing for the desk to do */
+};
+KB.tugas = s => {
+  const out = [];
+  KB.antrianHariIni(s).forEach(a => {
+    if (a.status === "menunggu") out.push({ u: 0, nopol: a.nopol, kode: a.kode, t: "Panggil pelanggan " + a.kode, d: (a.nama || "") + (a.layanan ? " · " + a.layanan : ""), aksi: "Panggil", go: () => KB.go("antrian") });
+    if (a.status === "dipanggil") out.push({ u: 0, nopol: a.nopol, kode: a.kode, t: "Terima mobil & buat WO (" + a.kode + ")", d: a.nama || "", aksi: "Buat WO", go: () => KB.go("antrian") });
+  });
+  s.wo.forEach(w => { const l = KB.langkah(w, s); if (l) out.push({ ...l, nopol: w.nopol, sub: w.kendLabel, go: () => KB.go("wo", l.tab ? { id: w.id, tab: l.tab } : { id: w.id }) }); });
+  return out.sort((a, b) => a.u - b.u);
+};
+const GRUP = [[0, "Pelanggan di ruang tunggu"], [1, "Di kasir"], [2, "Penerimaan & estimasi"], [3, "Lantai bengkel"], [5, "Menunggu pihak lain"], [6, "Booking hari ini"]];
+
 KB.BerandaPage = () => {
   const s = KB.useStore(); const now = Date.now(); const m0 = KB.monthStart(now);
   const k = useMemo(() => KB.kpis(s.wo, m0, now + 1), [s.wo]);
   const active = s.wo.filter(w => KB.isActive(w) && w.status !== "booking");
   const al = useMemo(() => KB.alerts(s), [s.wo, s.po, s.barang, s.cfg]);
+  const tg = KB.tugas(s);
   const due = KB.remindersDue(s);
   const ar = KB.openAR(s); const arMitra = KB.sum(ar.filter(x => x.t.pihak.startsWith("mitra:")), x => x.t.sisa);
-  const today = s.wo.filter(w => w.status === "booking" && KB.sod(w.jadwal || 0) === KB.sod(now));
-  const lanes = [["diterima", "Diterima"], ["estimasi", "Estimasi"], ["menunggu", "Persetujuan"], ["antre", "Antre"], ["prod", "Dikerjakan"], ["qc", "QC"], ["selesai", "Siap diambil"]];
+  const lanes = [["diterima", "Diterima", "wolist"], ["estimasi", "Estimasi", "wolist"], ["menunggu", "Tunggu setuju", "wolist"], ["antre", "Antre kerja", "produksi"], ["prod", "Dikerjakan", "produksi"], ["qc", "Cek QC", "produksi"], ["selesai", "Siap diambil", "wolist"]];
   const cnt = l => l === "prod" ? active.filter(w => KB.PROD.some(p => p.k === w.status)).length : active.filter(w => w.status === l).length;
   const h = new Date().getHours();
+  let no = 0;
   return html`<div class="page">
     <div class="ph"><div><h1>${h < 11 ? "Selamat pagi" : h < 15 ? "Selamat siang" : h < 18 ? "Selamat sore" : "Selamat malam"}${s.me && s.me.name ? html`, <em>${s.me.name.split(" ")[0]}</em>` : ""}</h1>
       <p class="sub">${new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${s.cfg.nama || "Bengkel Kilau Berlian"}</p></div>
       ${s.canWrite && html`<${KB.WOButtons} onPick=${m => KB.go("wolist", { baru: m })}/>`}</div>
     <${KB.SetupCard}/>
-    ${(n => n > 0 && html`<button class="note warn" style="text-align:left;cursor:pointer;width:100%;font:inherit" onClick=${() => KB.go("antrian")}><b>${n} pelanggan menunggu di antrian.</b> Buka menu Antrian untuk memanggil →</button>`)(KB.antrianHariIni(s).filter(a => a.status === "menunggu").length)}
     ${s.slow && html`<div class="note warn">Sebagian data belum termuat. Periksa koneksi internet.</div>`}
-    <div class="panel"><div class="hd"><h2>Mobil di bengkel sekarang: ${active.length}</h2><button class="btn sm" onClick=${() => KB.go("produksi")}>Papan produksi</button></div>
-      <div class="g4" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">${lanes.map(([l, n]) => html`<button key=${l} class="kpi" style="cursor:pointer;text-align:left" onClick=${() => KB.go(l === "menunggu" || l === "selesai" ? "wolist" : "produksi")}><div class="l">${n}</div><div class="v num">${cnt(l)}</div></button>`)}</div></div>
+    <section class="panel tugas" aria-labelledby="tugas-h">
+      <div class="hd"><div><h2 id="tugas-h">${tg.length ? "Yang perlu dikerjakan sekarang" : "Semua beres"}</h2>
+        <p class="muted small">${tg.length ? "Urut dari yang paling mendesak. Mulai dari nomor 1, tekan kartunya untuk membuka." : "Tidak ada pelanggan menunggu dan tidak ada mobil yang perlu ditindaklanjuti."}</p></div>
+        ${tg.length > 0 && html`<span class="chip acc" style="font-size:14px;padding:4px 14px">${tg.length} tugas</span>`}</div>
+      ${GRUP.map(([u, judul]) => { const xs = tg.filter(x => x.u === u || (u === 3 && x.u === 4)); return xs.length > 0 && html`<div key=${u} class="tgrup">
+        <div class="tjudul">${judul}</div>
+        ${xs.map((x, i) => { no++; return html`<div key=${u + "-" + i} class=${"trow" + (no === 1 ? " first" : "")} role="button" tabindex="0" onClick=${x.go} onKeyDown=${e => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), x.go())}>
+          <span class="tno" aria-hidden="true">${no}</span>
+          <span class="tisi"><span class="tatas">${x.nopol && html`<${KB.Nopol} v=${x.nopol}/>`}<b>${x.t}</b></span><span class="muted small">${[x.sub, x.d].filter(Boolean).join(" · ")}</span></span>
+          <button class=${"btn sm " + (no === 1 ? "pri" : "")} onClick=${e => { e.stopPropagation(); x.go(); }}>${x.aksi} →</button>
+        </div>`; })}</div>`; })}
+    </section>
+    <div class="panel"><div class="hd"><h2>Mobil di bengkel: ${active.length}</h2><button class="btn sm" onClick=${() => KB.go("produksi")}>Papan produksi</button></div>
+      <div class="g4 alur" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">${lanes.map(([l, n, pg]) => { const c = cnt(l); return html`<button key=${l} class=${"kpi" + (c ? "" : " nol")} style="cursor:pointer;text-align:left" onClick=${() => KB.go(pg)}><div class="l">${n}</div><div class="v num">${c}</div></button>`; })}</div></div>
     <div class="g4">
       <${KB.Kpi} l="Pendapatan bulan ini" v=${KB.rp(k.dpp)} s=${k.inv.length + " invoice"}/>
       ${KB.isManajer() ? html`<${KB.Kpi} l="Margin kotor" v=${KB.pct(k.marginPct)} s=${KB.rp(k.margin)}/>` : html`<${KB.Kpi} l="WO selesai bulan ini" v=${k.nDone}/>`}
@@ -63,14 +105,13 @@ KB.BerandaPage = () => {
       <${KB.Kpi} l="Estimasi disetujui" v=${k.approval === null ? "–" : KB.pct(k.approval)} s=${k.nApp + " keputusan bulan ini"}/>
     </div>
     <div class="g2" style="align-items:start">
-      <div class="panel"><div class="hd"><h2>Perlu perhatian</h2><span class="chip ${al.length ? "warn" : "ok"}">${al.length}</span></div>
+      <div class="panel"><div class="hd"><div><h2>Peringatan</h2><p class="muted small">Hal yang tidak wajar: tertahan lama, diskon besar, piutang lewat, stok kurang.</p></div><span class="chip ${al.length ? "warn" : "ok"}">${al.length}</span></div>
         ${al.length ? html`<div class="stack" style="gap:8px">${al.slice(0, 14).map((a, i) => html`<button key=${i} class="wocard" onClick=${() => a[1] ? KB.go("wo", { id: a[1].id }) : KB.go(a[4] || "inventori", a[4] === "inventori" ? { tab: "saran" } : null)}>
-          <span><span class=${"chip " + a[0]}>${a[0] === "bad" ? "Penting" : "Cek"}</span> <b>${a[2]}</b><br/><span class="muted small">${a[1] ? a[1].nopol + " · " + a[1].no + " · " : ""}${a[3]}</span></span><span></span></button>`)}</div>` : html`<${KB.Empty}>Tidak ada yang perlu ditindaklanjuti. Mantap.</${KB.Empty}>`}</div>
+          <span><span class=${"chip " + a[0]}>${a[0] === "bad" ? "Penting" : "Cek"}</span> <b>${a[2]}</b><br/><span class="muted small">${a[1] ? a[1].nopol + " · " + a[1].no + " · " : ""}${a[3]}</span></span><span></span></button>`)}</div>` : html`<${KB.Empty}>Tidak ada yang janggal.</${KB.Empty}>`}</div>
       <div class="stack">
-        ${today.length > 0 && html`<div class="panel"><h2>Booking hari ini</h2><div class="stack" style="margin-top:8px;gap:6px">${today.map(w => html`<${KB.WOCard} key=${w.id} wo=${w}/>`)}</div></div>`}
-        <div class="panel"><div class="hd"><h2>Pengingat & follow-up</h2><button class="btn sm" onClick=${() => KB.go("pelanggan")}>Lihat semua</button></div>
+        <div class="panel"><div class="hd"><h2>Pengingat & follow-up</h2><button class="btn sm" onClick=${() => KB.go("pelanggan", { tab: "pengingat" })}>Lihat semua</button></div>
           ${due.length ? html`<p>${due.length} pelanggan perlu dihubungi (follow-up, booking, servis berkala).</p>` : html`<p class="muted">Tidak ada untuk hari ini.</p>`}</div>
-        <div class="panel"><div class="hd"><h2>Piutang berjalan</h2><button class="btn sm" onClick=${() => KB.go("keuangan")}>Keuangan</button></div>
+        <div class="panel"><div class="hd"><h2>Piutang berjalan</h2><button class="btn sm" onClick=${() => KB.go("keuangan", { tab: "piutang" })}>Lihat piutang</button></div>
           <div class="g2"><${KB.Kpi} l="Asuransi & korporat" v=${KB.rp(arMitra)}/><${KB.Kpi} l="Pelanggan" v=${KB.rp(KB.sum(ar, x => x.t.sisa) - arMitra)}/></div></div>
         <div class="panel"><div class="hd"><h2>Stok</h2><button class="btn sm" onClick=${() => KB.go("inventori", { tab: "saran" })}>Saran order</button></div>
           <p>${s.barang.filter(b => (b.stok || 0) <= (b.stokMin || 0)).length} barang di bawah stok minimum · ${s.po.filter(p => p.status === "dipesan").length} PO menunggu barang</p></div>

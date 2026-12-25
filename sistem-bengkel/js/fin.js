@@ -43,7 +43,8 @@ KB.openAR = s => {
 };
 
 KB.KeuanganPage = () => {
-  const s = KB.useStore(); const [tab, setTab] = useState("ringkasan");
+  const s = KB.useStore(); const [tab, setTab] = useState(s.route.tab || "ringkasan");
+  useEffect(() => { if (s.route.tab) setTab(s.route.tab); }, [s.route.tab]);
   const [js, busy, reload] = useJournals();
   const mgr = KB.isManajer();
   return html`<div class="page">

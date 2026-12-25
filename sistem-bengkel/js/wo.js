@@ -181,7 +181,7 @@ KB.WOListPage = () => {
   return html`<div class="page">
     <div class="ph"><div><h1>Work Order</h1><p class="sub">Satu nomor WO mengikat estimasi, sparepart, biaya, invoice, dan jurnal.</p></div>
       ${s.canWrite && html`<${KB.WOButtons} onPick=${setBaru}/>`}</div>
-    <${KB.Tabs} val=${f} set=${setF} tabs=${[["aktif", "Sedang dikerjakan", counts.aktif], ["booking", "Booking", counts.booking], ["menunggu", "Menunggu persetujuan", counts.menunggu], ["selesai", "Siap diambil", counts.selesai], ["diserahkan", "Sudah diserahkan"], ["batal", "Batal"], ["semua", "Semua"]]}/>
+    <${KB.Tabs} val=${f} set=${setF} tabs=${[["aktif", "Masih di bengkel", counts.aktif], ["booking", "Booking", counts.booking], ["menunggu", "Menunggu persetujuan", counts.menunggu], ["selesai", "Siap diambil", counts.selesai], ["diserahkan", "Sudah diserahkan"], ["batal", "Batal"], ["semua", "Semua"]]}/>
     <input type="search" placeholder="Cari no. WO, nomor polisi, nama pelanggan, kendaraan…" value=${q} onChange=${e => setQ(e.target.value)}/>
     <div class="stack">
       ${list.length ? list.slice(0, 200).map(w => html`<${KB.WOCard} key=${w.id} wo=${w}/>`) : html`<${KB.Empty}>${s.wo.length ? "Tidak ada work order di daftar ini." : "Belum ada work order. Tekan “Kendaraan masuk” saat mobil pertama datang."}</${KB.Empty}>`}
@@ -365,9 +365,9 @@ const WOMenu = ({ wo }) => {
     } catch (e) { KB.err(e); }
   };
   return html`<div class="row">
-    ${(wo.items || []).length > 0 && html`<button class="btn" onClick=${() => setDoc({ t: "Estimasi " + wo.no, x: KB.docEstimasi(wo), f: "Estimasi-" + wo.no + ".txt", mk: c => KB.docAt(c, KB.docEstimasi, wo) })}>Estimasi</button>`}
-    ${wo.invoice && html`<button class="btn" onClick=${() => setDoc({ t: "Invoice " + wo.invoice.no, x: KB.docInvoice(wo), f: wo.invoice.no + ".txt", mk: c => KB.docAt(c, KB.docInvoice, wo) })}>Invoice</button>`}
-    ${s.canWrite && KB.isActive(wo) && !wo.invoice && html`<button class="btn danger" onClick=${batal}>Batalkan WO</button>`}
+    ${(wo.items || []).length > 0 && html`<button class="btn" onClick=${() => setDoc({ t: "Estimasi " + wo.no, x: KB.docEstimasi(wo), f: "Estimasi-" + wo.no + ".txt", mk: c => KB.docAt(c, KB.docEstimasi, wo) })} title="Lihat, cetak, atau kirim dokumen estimasi"><${KB.Icon} n="print"/>Cetak estimasi</button>`}
+    ${wo.invoice && html`<button class="btn" onClick=${() => setDoc({ t: "Invoice " + wo.invoice.no, x: KB.docInvoice(wo), f: wo.invoice.no + ".txt", mk: c => KB.docAt(c, KB.docInvoice, wo) })} title="Lihat, cetak, atau kirim invoice"><${KB.Icon} n="print"/>Cetak invoice</button>`}
+    ${s.canWrite && KB.isActive(wo) && !wo.invoice && html`<button class="btn ghost" style="color:var(--danger-600)" onClick=${batal}>Batalkan WO</button>`}
     ${doc && html`<${KB.DocModal} title=${doc.t} text=${doc.x} filename=${doc.f} make=${doc.mk} telp=${p.telp} onClose=${() => setDoc(null)}/>`}
   </div>`;
 };
@@ -634,18 +634,19 @@ KB.BoardPage = () => {
   };
   const stalls = s.master.stall || [];
   return html`<div class="page">
-    <div class="ph"><div><h1>Papan Produksi</h1><p class="sub">Posisi setiap mobil di lantai bengkel. Geser dengan tombol ◂ ▸.</p></div>
+    <div class="ph"><div><h1>Papan Produksi</h1><p class="sub">Posisi setiap mobil di lantai bengkel. Tekan ▸ bila tahap selesai, ◂ bila perlu kembali.</p></div>
       <${KB.F} l="Tampilkan mekanik"><select value=${mf} onChange=${e => setMf(e.target.value)}><option value="">Semua</option>${(s.master.mekanik || []).map(m => html`<option key=${m.id} value=${m.id}>${m.nama}</option>`)}</select></${KB.F}></div>
     ${stalls.length > 0 && html`<div class="panel"><h3>Stall</h3><div class="row" style="margin-top:8px;gap:8px">${stalls.map(x => { const w = s.wo.find(w => w.stall === x && KB.isProd(w.status)); return html`<span key=${x} class=${"chip " + (w ? "acc" : "ok")} style="padding:6px 10px;font-size:13px">${x}: ${w ? w.nopol + " · " + KB.st(w.status).n : "kosong"}</span>`; })}</div></div>`}
     <div class="board">${lanes.map(l => { const items = list.filter(w => w.status === l.k); return html`<div class="lane" key=${l.k}>
       <h3>${l.n} <span class="chip">${items.length}</span></h3>
+      ${!items.length && html`<p class="muted small" style="padding:0 4px">Kosong</p>`}
       ${items.map(w => html`<div class="bcard" key=${w.id}>
         <div style="display:flex;justify-content:space-between;gap:6px;align-items:center"><${KB.Nopol} v=${w.nopol}/><span class="muted small">${KB.durasi(Date.now() - (w.tStatus || w.tMasuk))}</span></div>
         <b style="cursor:pointer" onClick=${() => KB.go("wo", { id: w.id })}>${w.kendLabel}</b>
         <span class="muted">${(w.mekanik || []).map(KB.mekNama).filter(Boolean).join(", ") || "belum ada mekanik"}${w.stall ? " · " + w.stall : ""}</span>
         <span class="muted">${KB.qty(KB.woCalc(w).jam)} jam kerja · ${KB.pembayarLabel(w)}</span>
         ${w.approval && w.approval.revisi && html`<${KB.Chip} c="warn">perlu persetujuan tambahan</${KB.Chip}>`}
-        ${s.canWrite && html`<div class="mv"><${KB.Btn} cls="sm" disabled=${l.k === "antre" || l.k === "selesai"} onClick=${() => move(w, -1)}>◂</${KB.Btn}><${KB.Btn} cls="sm" disabled=${l.k === "selesai"} onClick=${() => move(w, 1)}>▸</${KB.Btn}></div>`}
+        ${s.canWrite && html`<div class="mv"><${KB.Btn} cls="sm" title="Kembalikan ke tahap sebelumnya" disabled=${l.k === "antre" || l.k === "selesai"} onClick=${() => move(w, -1)}>◂</${KB.Btn}>${l.k === "selesai" ? html`<button class="btn sm pri" title="Buka WO untuk invoice, pembayaran, dan serah terima" onClick=${() => KB.go("wo", { id: w.id })}>Buka WO</button>` : html`<${KB.Btn} cls="sm pri" title="Tahap ini selesai, pindah ke tahap berikutnya" onClick=${() => move(w, 1)}>${l.k === "qc" ? "Cek QC ▸" : "Selesai ▸"}</${KB.Btn}>`}</div>`}
       </div>`)}</div>`; })}</div>
   </div>`;
 };

@@ -193,7 +193,6 @@ const App = () => {
       ${!s.canWrite && html`<div class="note warn" style="max-width:1240px;margin:0 auto 12px">Anda hanya bisa melihat. Minta pemilik memberi akses Contributor agar bisa mencatat.</div>`}
       ${s.error && html`<div class="note bad" style="max-width:1240px;margin:0 auto 12px">${s.error}</div>`}
       <div class="mtop"><img class="mark" src="img/logo-v2.png" alt="Logo Kilau Berlian"/><div class="brandtxt">KILAU BERLIA<b>N</b><small>Sistem Bengkel</small></div></div>
-      ${EYEBROW[cur] && html`<div class="crumb eyebrow">${EYEBROW[cur]}</div>`}
       ${page}
     </main>
     <nav class="bottombar" aria-label="Menu cepat">${[["beranda", "Beranda", "home"], ["antrian", "Antrian", "queue"], ["wolist", "WO", "wo"], ["produksi", "Produksi", "board"], ["menu", "Lainnya", "more"]].map(([k, l, i]) => html`<button key=${k} aria-current=${cur === k || (k === "menu" && !["beranda", "antrian", "wolist", "produksi"].includes(cur)) ? "page" : null} onClick=${() => KB.go(k)}><${KB.Icon} n=${i}/>${l}${k === "antrian" && antre ? html`<span class="badge">${antre}</span>` : ""}</button>`)}</nav>
