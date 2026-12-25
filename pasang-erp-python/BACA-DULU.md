@@ -138,3 +138,14 @@ Ikuti README website seperti biasa, lalu sesuaikan langkah-langkah ini:
    ```
 
 6. **Wajib HTTPS (certbot)**, supaya password dan data bengkel terkirim terenkripsi.
+
+## Menghapus data uji coba
+
+Data uji (WO-2612-0001 s/d 0010 beserta pelanggan, kendaraan, jurnal, dan stok ujinya) bisa dihapus dari folder website:
+
+```
+python "..\pasang-erp-python\bersihkan_data_uji.py" --cek
+python "..\pasang-erp-python\bersihkan_data_uji.py"
+```
+
+Perintah pertama hanya menampilkan apa yang akan dihapus. Database dicadangkan otomatis ke `kilau-berlian-data\cadangan\` sebelum menghapus.
