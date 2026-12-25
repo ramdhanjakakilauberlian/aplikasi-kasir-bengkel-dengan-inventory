@@ -10,7 +10,7 @@ ERP Kilau Berlian di dalam website (dipanggil oleh server.py, hanya pustaka bawa
 Fitur AI (opsional): pip install anthropic, lalu isi variabel lingkungan ANTHROPIC_API_KEY.
 """
 import json, os, re, secrets, sqlite3, sys, threading, time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 ROOT = DATA = APP = FOTO = DBFILE = None
 _sessions = None
@@ -28,6 +28,8 @@ SEG_RE = re.compile(r"^[A-Za-z0-9_\-.]{1,120}$")
 FILE_RE = re.compile(r"^/erp/((?:js|img|vendor)/[A-Za-z0-9_\-.]+|kb-host\.js)$")
 FOTO_RE = re.compile(r"^/erp/foto/([a-f0-9]{16,64})$")
 TIKET_RE = re.compile(r"^[a-f0-9]{20}$")
+PANTAU_RE = re.compile(r"^/pantau/([a-f0-9]{32})/?$")
+PFOTO_RE = re.compile(r"^/pantau/foto/([a-f0-9]{32})/([a-f0-9]{16,64})$")
 LAYANAN = ("Servis berkala", "Perbaikan mesin", "Body repair & cat", "Lainnya")
 _antri_ip = {}        # ip -> [waktu ambil antrian], batas wajar per HP/jaringan
 _antri_lock = threading.Lock()
@@ -397,6 +399,14 @@ def handle_get(h, path):
         a = ai_aktif()
         h.json_out(200, {"ktp": a, "stnk": a, "estimasi": a})
         return True
+    m = PANTAU_RE.match(path)
+    if m:
+        return pantau_halaman(h)
+    if path == "/pantau/data":
+        return pantau_data(h)
+    m = PFOTO_RE.match(path)
+    if m:
+        return pantau_foto(h, m.group(1), m.group(2))
     if path.startswith("/erp-app"):
         h.send_error(404)             # served only through /erp/..., behind the login
         return True
@@ -605,6 +615,11 @@ def antri_status(h):
             return True
         d = json.loads(r[0])
         out = _tiket_publik(d, _didepan(d) if d.get("status") == "menunggu" else 0)
+        if d.get("status") == "dilayani" and d.get("woId"):
+            w = _db.execute("SELECT data FROM docs WHERE path=?", ("wo/" + str(d.get("woId")),)).fetchone()
+            tok = w and json.loads(w[0]).get("pantauId")
+            if tok and re.match(r"^[a-f0-9]{32}$", str(tok)):
+                out["pantau"] = "/pantau/" + tok
     h.json_out(200, out)
     return True
 
@@ -1048,4 +1063,234 @@ Jika foto bukan mobil atau tidak ada kerusakan yang terlihat, jawab {"mobil":fal
             _est.pop(k, None)
         _est[tok] = (hasil, now + 4 * 3600)
     h.json_out(200, {"token": tok, "temuan": temuan, "item": item, "min": hasil["min"], "max": hasil["max"], "catatan": catatan})
+    return True
+
+
+_batas_ip, _batas_lock = {}, threading.Lock()
+
+
+def _batas(h, jenis, n, detik):
+    """True while this visitor (the real one behind Cloudflare) stays under n requests per `detik` seconds."""
+    ip = h.client_ip()
+    if ip in ("127.0.0.1", "::1") or h.client_address[0] in ("127.0.0.1", "::1"):
+        ip = (h.headers.get("CF-Connecting-IP") or ip).strip()[:64]
+    now, k = time.time(), jenis + ":" + ip
+    with _batas_lock:
+        if len(_batas_ip) > 5000:
+            for x in [x for x, v in _batas_ip.items() if not v or now - v[-1] > detik]:
+                _batas_ip.pop(x, None)
+        j = [t for t in _batas_ip.get(k, []) if now - t < detik]
+        if len(j) >= n:
+            _batas_ip[k] = j
+            return False
+        j.append(now)
+        _batas_ip[k] = j
+    return True
+
+
+# ---------------------------------------------------------------- customer progress page
+# /pantau/<token> lets the owner follow their own car. The token is a 32-hex secret made when the
+# work order is created and sent only to the customer. Only the fields below ever leave the server:
+# no prices of single items, no cost prices, no staff notes, no other customers.
+TAHAP = {"booking": 0, "diterima": 1, "estimasi": 2, "menunggu": 2, "antre": 3, "mesin": 3, "body": 3,
+         "ketok": 3, "dempul": 3, "cat": 3, "poles": 3, "qc": 4, "selesai": 5, "diserahkan": 6}
+STATUS_TEKS = {
+    "booking": "Terjadwal datang", "diterima": "Mobil sudah kami terima", "estimasi": "Sedang diperiksa dan dihitung biayanya",
+    "menunggu": "Menunggu persetujuan estimasi", "antre": "Menunggu giliran dikerjakan", "mesin": "Sedang dikerjakan: mesin & kaki-kaki",
+    "body": "Sedang dikerjakan: body repair & cat", "ketok": "Sedang dikerjakan: body repair & cat", "dempul": "Sedang dikerjakan: body repair & cat",
+    "cat": "Sedang dikerjakan: body repair & cat", "poles": "Sedang dikerjakan: body repair & cat", "qc": "Pemeriksaan akhir (cek kualitas)",
+    "selesai": "Selesai, siap diambil", "diserahkan": "Sudah diambil", "batal": "Dibatalkan"}
+HARI = 86400000
+
+
+def _doc(path):
+    r = _db.execute("SELECT data FROM docs WHERE path=?", (path,)).fetchone()
+    return json.loads(r[0]) if r else None
+
+
+def _cari_wo(tok):
+    try:
+        r = _db.execute("SELECT path, data FROM docs WHERE parent='wo' AND json_extract(data, '$.pantauId')=?", (tok,)).fetchone()
+    except sqlite3.OperationalError:            # SQLite without JSON functions
+        r = next(((p, d) for p, d in _db.execute("SELECT path, data FROM docs WHERE parent='wo'") if json.loads(d).get("pantauId") == tok), None)
+    if not r:
+        return None, None
+    return r[0].split("/", 1)[1], json.loads(r[1])
+
+
+def _jam_kerja(cfg):
+    try:
+        buka, tutup = int(cfg.get("jamBuka") or 8), int(cfg.get("jamTutup") or 17)
+    except (TypeError, ValueError):
+        buka, tutup = 8, 17
+    return (buka, tutup) if 0 <= buka < tutup <= 24 else (8, 17)
+
+
+def _tambah_jam_kerja(mulai_ms, jam, cfg):
+    """Walk forward through working hours (Monday–Saturday) and return when `jam` hours are used up."""
+    buka, tutup = _jam_kerja(cfg)
+    t = datetime.fromtimestamp(mulai_ms / 1000)
+    sisa = max(0.0, float(jam)) * 60
+    for _ in range(60):
+        if t.weekday() == 6 or t.hour >= tutup:
+            t = (t + timedelta(days=1)).replace(hour=buka, minute=0, second=0, microsecond=0)
+            continue
+        if t.hour < buka:
+            t = t.replace(hour=buka, minute=0, second=0, microsecond=0)
+        akhir = t.replace(hour=tutup, minute=0, second=0, microsecond=0)
+        bisa = (akhir - t).total_seconds() / 60
+        if sisa <= bisa:
+            return int((t + timedelta(minutes=sisa)).timestamp() * 1000)
+        sisa -= bisa
+        t = akhir
+    return int(t.timestamp() * 1000)
+
+
+def _pantau(wo_id, w):
+    now = int(time.time() * 1000)
+    cfg = _doc("cfg/toko") or {}
+    st = str(w.get("status") or "")
+    items = [i for i in (w.get("items") or []) if isinstance(i, dict) and (i.get("qty") or 0) > 0]
+    kendala, parts = [], []
+    # sparepart: in hand, on order (with the supplier's lead time) or still to be ordered
+    for i in items:
+        if i.get("tipe") != "part":
+            continue
+        need = (i.get("qty") or 0) - (i.get("keluar") or 0)
+        nama = _teks(i.get("nama"), 80)
+        if need <= 0:
+            parts.append({"nama": nama, "status": "terpasang" if TAHAP.get(st, 0) >= 3 else "tersedia"})
+            continue
+        b = _doc("barang/" + str(i.get("refId"))) if i.get("refId") else None
+        if b and (b.get("stok") or 0) >= need:
+            parts.append({"nama": nama, "status": "tersedia"})
+            continue
+        tiba = None
+        for (d,) in _db.execute("SELECT data FROM docs WHERE parent='po'"):
+            po = json.loads(d)
+            if po.get("status") == "dipesan" and any(x.get("barangId") == i.get("refId") for x in po.get("items") or []):
+                sup = _doc("supplier/" + str(po.get("supplierId"))) or {}
+                t = (po.get("t") or now) + int(sup.get("leadTime") or 7) * HARI
+                tiba = t if tiba is None else min(tiba, t)
+        parts.append({"nama": nama, "status": "dipesan" if tiba else "perlu dipesan", "tiba": max(tiba, now) if tiba else None})
+        if TAHAP.get(st, 0) in (2, 3, 4) and st != "estimasi":
+            kendala.append({"jenis": "part", "teks": nama + (" sedang dipesan dari supplier" if tiba else " belum tersedia, sedang kami pesankan"), "tiba": max(tiba, now) if tiba else None})
+    pb = w.get("pembayar") or {}
+    ap = w.get("approval") or {}
+    if st == "menunggu":
+        kendala.append({"jenis": "setuju", "teks": "Menunggu persetujuan estimasi dari pihak asuransi" if pb.get("jenis") == "asuransi" else "Menunggu persetujuan Anda atas estimasi biaya. Balas pesan WhatsApp kami atau hubungi bengkel."})
+    if ap.get("revisi") and st not in ("selesai", "diserahkan", "batal"):
+        kendala.append({"jenis": "setuju", "teks": "Ada tambahan pekerjaan yang perlu persetujuan Anda. Kami akan menghubungi Anda."})
+    pt = w.get("pantau") or {}
+    if pt.get("kendala"):
+        kendala.append({"jenis": "info", "teks": _teks(pt.get("kendala"), 240)})
+    # estimated finish: the workshop's own promise first, otherwise worked out from labour hours
+    jam = sum((i.get("jam") or 0) * (i.get("qty") or 0) for i in items if i.get("tipe") != "part")
+    perkiraan, sumber = None, None
+    if pt.get("selesai"):
+        perkiraan, sumber = int(pt["selesai"]), "bengkel"
+    elif st in ("antre", "mesin", "body", "ketok", "dempul", "cat", "poles", "qc") and not any(k["jenis"] in ("part", "setuju") for k in kendala):
+        sisa = max(1.0, jam) if st == "antre" else max(1.0, jam * 0.5) if st != "qc" else 1.0
+        perkiraan, sumber = _tambah_jam_kerja(now, sisa, cfg), "otomatis"
+    elif st in ("antre", "mesin", "body", "ketok", "dempul", "cat", "poles") and any(k.get("tiba") for k in kendala):
+        tiba = max(k["tiba"] for k in kendala if k.get("tiba"))
+        perkiraan, sumber = _tambah_jam_kerja(max(tiba, now), max(1.0, jam), cfg), "otomatis"
+    if st == "selesai":
+        perkiraan, sumber = w.get("tSelesai") or w.get("tStatus") or now, "selesai"
+    hari_ini = datetime.fromtimestamp(now / 1000).date()
+    menginap = bool(perkiraan) and st not in ("selesai", "diserahkan") and datetime.fromtimestamp(perkiraan / 1000).date() > hari_ini
+    # money: only totals, so the owner knows what to prepare
+    def total():
+        sub = sum((i.get("qty") or 0) * (i.get("harga") or 0) for i in items)
+        dpp = max(0, sub - min(w.get("diskon") or 0, sub))
+        tax = cfg.get("pkp") and w.get("ppn") is not False
+        rate = cfg.get("ppnRate") if cfg.get("ppnRate") is not None else 12
+        fac = cfg.get("dppFactor") if cfg.get("dppFactor") is not None else 11 / 12
+        return round(dpp + (round(dpp * fac * rate / 100) if tax else 0))
+    inv = w.get("invoice") or {}
+    uang = None
+    if inv:
+        dibayar = sum((b.get("jumlah") or 0) + (b.get("pph23") or 0) for b in w.get("bayar") or [] if b.get("pihak") == "pelanggan")
+        bagian = sum(t.get("jumlah") or 0 for t in inv.get("tagihan") or [] if t.get("pihak") == "pelanggan")
+        uang = {"jenis": "invoice", "total": inv.get("total"), "bagianAnda": bagian, "sisa": max(0, bagian - dibayar)}
+    elif items and TAHAP.get(st, 0) >= 2 and st != "estimasi":
+        uang = {"jenis": "estimasi", "total": total(), "asuransi": pb.get("jenis") == "asuransi", "ownRisk": pb.get("ownRisk") or 0}
+    riwayat = [{"t": x.get("t"), "s": x.get("s"), "teks": STATUS_TEKS.get(x.get("s"), "")} for x in (w.get("timeline") or []) if isinstance(x, dict) and x.get("s") in STATUS_TEKS]
+    foto = []
+    for g in ("masuk", "proses", "selesai"):
+        for f in ((w.get("foto") or {}).get(g) or [])[:6]:
+            fid = f.get("id") if isinstance(f, dict) else f
+            if isinstance(fid, str) and re.match(r"^[a-f0-9]{16,64}$", fid):
+                foto.append({"id": fid, "grup": g, "t": f.get("t") if isinstance(f, dict) else None})
+    pekerjaan = [_teks(i.get("nama"), 80) for i in items if i.get("tipe") != "part"]
+    kend = _doc("kendaraan/" + str(w.get("kendaraanId"))) or {}
+    return {
+        "bengkel": {"nama": _teks(cfg.get("nama") or "Bengkel Kilau Berlian", 60), "telp": _teks(cfg.get("telp"), 30), "alamat": _teks(cfg.get("alamat"), 160),
+                    "jam": "%02d.00–%02d.00" % _jam_kerja(cfg)},
+        "no": w.get("no"), "nopol": w.get("nopol"), "kendaraan": _teks(w.get("kendLabel"), 80), "warna": _teks(kend.get("warna"), 30),
+        "pemilik": _teks((w.get("pelNama") or "").split(" ")[0], 30),
+        "status": st, "statusTeks": STATUS_TEKS.get(st, st), "tahap": TAHAP.get(st, -1), "sejak": w.get("tStatus"), "masuk": w.get("tMasuk"),
+        "jadwal": w.get("jadwal") if st == "booking" else None,
+        "perkiraan": perkiraan, "sumber": sumber, "menginap": menginap, "pesan": _teks(pt.get("pesan"), 400),
+        "kendala": kendala, "parts": parts, "pekerjaan": pekerjaan, "keluhan": _teks(w.get("keluhan"), 300),
+        "uang": uang, "riwayat": riwayat, "foto": foto, "garansi": w.get("garansiSampai") if st == "diserahkan" else None,
+        "sekarang": now}
+
+
+def pantau_halaman(h):
+    try:
+        with open(os.path.join(APP, "pantau.html"), "rb") as f:
+            body = f.read()
+    except OSError:
+        kirim(h, 503, "Halaman pantau belum terpasang.".encode(), "text/plain; charset=utf-8")
+        return True
+    kirim(h, 200, body, "text/html; charset=utf-8", {"Cache-Control": "no-cache", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"})
+    return True
+
+
+def _wo_pantau(tok):
+    """The work order for a token, or None when unknown, cancelled long ago, or handed over over 30 days ago."""
+    wid, w = _cari_wo(tok)
+    if not w:
+        return None, None
+    now = int(time.time() * 1000)
+    if w.get("status") == "diserahkan" and now - (w.get("tSerah") or w.get("tStatus") or now) > 30 * HARI:
+        return None, None
+    if w.get("status") == "batal" and now - (w.get("tStatus") or now) > 7 * HARI:
+        return None, None
+    return wid, w
+
+
+def pantau_data(h):
+    from urllib.parse import parse_qs
+    q = parse_qs(h.path.split("?", 1)[1] if "?" in h.path else "")
+    tok = (q.get("t") or [""])[0]
+    if not re.match(r"^[a-f0-9]{32}$", tok) or not _batas(h, "pantau", 120, 600):
+        h.json_out(404, {"error": "Halaman tidak ditemukan atau sudah kedaluwarsa."})
+        return True
+    with _dblock:
+        wid, w = _wo_pantau(tok)
+        out = _pantau(wid, w) if w else None
+    if not out:
+        h.json_out(404, {"error": "Halaman tidak ditemukan atau sudah kedaluwarsa. Hubungi bengkel untuk link yang baru."})
+        return True
+    h.json_out(200, out)
+    return True
+
+
+def pantau_foto(h, tok, fid):
+    with _dblock:
+        wid, w = _wo_pantau(tok)
+    ids = set()
+    for g in ("masuk", "proses", "selesai"):
+        for f in (((w or {}).get("foto") or {}).get(g) or [])[:6]:
+            ids.add(f.get("id") if isinstance(f, dict) else f)
+    fp = os.path.join(FOTO, fid)
+    if not w or fid not in ids or not os.path.isfile(fp):
+        h.send_error(404)
+        return True
+    with open(fp, "rb") as fh:
+        b = fh.read()
+    ct = "image/png" if b[:8] == b"\x89PNG\r\n\x1a\n" else "image/webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else "image/jpeg"
+    kirim(h, 200, b, ct, {"Cache-Control": "private, max-age=86400"})
     return True

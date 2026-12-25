@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 SRC=${1:-../sistem-bengkel}
 NM=${2:-node_modules}
 rm -rf erp-app && mkdir -p erp-app/vendor
-cp -r "$SRC/index.html" "$SRC/antri.html" "$SRC/js" "$SRC/img" erp-app/
+cp -r "$SRC/index.html" "$SRC/antri.html" "$SRC/pantau.html" "$SRC/js" "$SRC/img" erp-app/
 cp host/kb-host.js erp-app/kb-host.js
 cp "$NM/react/umd/react.production.min.js" "$NM/react-dom/umd/react-dom.production.min.js" "$NM/htm/dist/htm.umd.js" erp-app/vendor/
 sed -i \

@@ -152,6 +152,7 @@ button{font:inherit;cursor:pointer}
     <div class="no" id="t-no">A-<span>000</span></div>
     <div class="lbl" id="t-tgl"></div>
     <div class="status tunggu" id="t-status">Menunggu</div>
+    <a class="btn" id="t-pantau" hidden style="text-align:center;text-decoration:none;background:#1f6fb2">Pantau pengerjaan mobil Anda →</a>
     <div class="info">
       <div><small>Nomor polisi</small><b id="t-nopol" class="mono"></b></div>
       <div><small>Nama</small><b id="t-nama"></b></div>
@@ -186,11 +187,12 @@ button{font:inherit;cursor:pointer}
     $("t-layanan").textContent = t.layanan || ""; $("t-jam").textContent = t.t ? jam(t.t) : "";
     var st = $("t-status"), selesai = false;
     if (t.status === "dipanggil") { st.className = "status panggil"; st.textContent = "Giliran Anda! Silakan menuju meja service advisor."; }
-    else if (t.status === "dilayani") { st.className = "status selesai"; st.textContent = "Kendaraan Anda sedang ditangani. Terima kasih!"; selesai = true; }
+    else if (t.status === "dilayani") { st.className = "status selesai"; st.textContent = t.pantau ? "Kendaraan Anda sudah kami terima. Pantau tahap pengerjaan dan perkiraan selesainya lewat tombol di bawah." : "Kendaraan Anda sedang ditangani. Terima kasih!"; selesai = true; }
     else if (t.status === "batal") { st.className = "status batal"; st.textContent = "Antrian ini dibatalkan. Silakan hubungi petugas bila ada pertanyaan."; selesai = true; }
     else { st.className = "status tunggu"; st.textContent = t.didepan > 0 ? t.didepan + " pelanggan lagi sebelum Anda" : "Anda berikutnya. Mohon bersiap."; }
     if (t.status === "dipanggil" && terakhir !== "dipanggil") { try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) {} }
     terakhir = t.status;
+    var pl = $("t-pantau"); pl.hidden = !(t.pantau && /^\/pantau\/[a-f0-9]{32}$/.test(t.pantau)); if (!pl.hidden) pl.href = t.pantau;
     $("baru").hidden = !selesai;
     if (selesai) clearInterval(timer);
   }

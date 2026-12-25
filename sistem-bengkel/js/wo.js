@@ -254,7 +254,7 @@ KB.NewWO = ({ mode, onClose, awal, onSaved }) => {
         odometer: f.odometer || 0, bbm: f.bbm, keluhan: f.keluhan.trim(), bawaan: f.bawaan.trim(), sa: f.sa,
         pembayar: { jenis: f.jenis, mitraId: f.jenis === "pribadi" ? "" : f.mitraId, noPolis: f.noPolis, noKlaim: f.noKlaim, ownRisk: f.jenis === "asuransi" ? f.ownRisk : 0 },
         items: [], diskon: 0, ppn: true, foto: { masuk: [], proses: [], selesai: [] }, mekanik: [], stall: "", bayar: [],
-        timeline: [{ t, s: status, uid: (s.me || {}).id || "" }]
+        timeline: [{ t, s: status, uid: (s.me || {}).id || "" }], pantauId: KB.token()
       });
       KB.audit(mode === "booking" ? "Booking dibuat" : "WO dibuat", no, kData.nopol);
       if (onSaved) await onSaved(id, no);
@@ -397,7 +397,7 @@ const NextStep = ({ wo, setTab }) => {
     if (!wo.invoice) { t = "Buat invoice"; d = "Invoice otomatis membuat jurnal pendapatan dan piutang."; acts = html`<button class="btn pri" onClick=${() => setTab("invoice")}>Buat invoice</button>`; }
     else if (pel && pel.sisa > 0) { t = "Terima pembayaran pelanggan"; d = "Sisa tagihan pelanggan " + KB.rp(pel.sisa) + "."; acts = html`<button class="btn pri" onClick=${() => setTab("invoice")}>Terima pembayaran</button>`; }
     else { t = "Serahkan kendaraan"; d = sisa > 0 ? "Bagian pelanggan sudah lunas. Tagihan ke mitra " + KB.rp(sisa) + " tetap tercatat sebagai piutang." : "Semua tagihan lunas.";
-      acts = html`<a class="btn" target="_blank" rel="noopener" href=${KB.waLink(p.telp, "Halo " + (p.nama || "") + ", kendaraan " + wo.nopol + " sudah selesai dan siap diambil di " + (s.cfg.nama || "bengkel kami") + ". Terima kasih.")}>Kabari siap diambil</a><button class="btn pri" onClick=${() => setM("serah")}>Serah terima</button>`; }
+      acts = html`<a class="btn" target="_blank" rel="noopener" href=${KB.waLink(p.telp, "Halo " + (p.nama || "") + ", kendaraan " + wo.nopol + " sudah selesai dan siap diambil di " + (s.cfg.nama || "bengkel kami") + "." + (KB.pantauUrl(wo) ? " Rincian tagihan dan foto hasil: " + KB.pantauUrl(wo) : "") + " Terima kasih.")}>Kabari siap diambil</a><button class="btn pri" onClick=${() => setM("serah")}>Serah terima</button>`; }
   }
   else if (st === "diserahkan") {
     const fu = wo.followUp || {};
@@ -520,6 +520,44 @@ const SerahModal = ({ wo, onClose }) => {
 };
 
 /* Tabs */
+/* What the customer sees on /pantau: link to send, promised finish time, what we are waiting for, a short message */
+const KENDALA_CEPAT = ["Menunggu sparepart dari supplier", "Menunggu persetujuan asuransi", "Pekerjaan cukup panjang, mobil menginap", "Menunggu cat kering sempurna", "Ada temuan kerusakan tambahan, sedang kami cek"];
+const keLokal = ms => { if (!ms) return ""; const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+const PantauPanel = ({ wo }) => {
+  const s = KB.useStore(); const pt = wo.pantau || {}; const p = KB.pelangganOf(wo);
+  const [f, setF] = useState({ selesai: keLokal(pt.selesai), kendala: pt.kendala || "", pesan: pt.pesan || "" });
+  useEffect(() => setF({ selesai: keLokal(pt.selesai), kendala: pt.kendala || "", pesan: pt.pesan || "" }), [wo.id, pt.selesai, pt.kendala, pt.pesan]);
+  const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const url = KB.pantauUrl(wo), aktif = KB.isActive(wo) || wo.status === "diserahkan";
+  const ubah = JSON.stringify(f) !== JSON.stringify({ selesai: keLokal(pt.selesai), kendala: pt.kendala || "", pesan: pt.pesan || "" });
+  const simpan = async () => {
+    const t = f.selesai ? new Date(f.selesai).getTime() : null;
+    if (t && t < Date.now() - 3600000) return KB.toast("Janji selesai sudah lewat. Isi waktu yang akan datang, atau kosongkan.");
+    await KB.woUpdate(wo, { pantau: { selesai: t, kendala: f.kendala.trim(), pesan: f.pesan.trim(), t: Date.now() } }, "Info untuk pelanggan diperbarui");
+    KB.toast("Tersimpan. Halaman pantau pelanggan langsung berubah.");
+  };
+  const pesanWA = () => "Halo " + (p.nama || "") + ", mobil " + wo.nopol + " sedang kami tangani di " + (s.cfg.nama || "bengkel kami") + ". Anda bisa memantau tahap pengerjaan dan perkiraan selesainya di sini:\n" + url + "\nTerima kasih.";
+  if (!aktif) return null;
+  return html`<div class="panel stack" style="gap:12px">
+    <div class="hd"><div><h2>Halaman pantau pelanggan</h2><p class="muted small">Pelanggan melihat tahap pengerjaan, perkiraan selesai, dan kendala dari HP-nya, tanpa perlu menelepon.</p></div></div>
+    ${!url ? (s.canWrite && html`<div><${KB.Btn} cls="pri" onClick=${() => KB.woUpdate(wo, { pantauId: KB.token() }, "Buat link pantau")}>Buat link pantau</${KB.Btn}></div>`) : html`
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        ${p.telp && html`<a class="btn sm wa" style="background:var(--whatsapp);border-color:var(--whatsapp);color:#fff" target="_blank" rel="noopener" href=${KB.waLink(p.telp, pesanWA())}><${KB.Icon} n="wa"/> Kirim link ke pelanggan</a>`}
+        <button class="btn sm" onClick=${() => { KB.copy(url); }}>Salin link</button>
+        <a class="btn sm ghost" href=${url} target="_blank" rel="noopener">Lihat seperti pelanggan ↗</a>
+      </div>
+      ${/^https?:\/\/(localhost|127\.|192\.168\.)/.test(url) && html`<p class="small" style="color:var(--warning-700)">Link ini baru bisa dibuka pelanggan setelah ERP dipasang di kilauberlian.com.</p>`}
+      ${KB.isActive(wo) && s.canWrite && html`
+        <div class="g2">
+          <${KB.F} l="Janji selesai (boleh kosong)" hint="Kosong = dihitung otomatis dari jam kerja jasa"><input type="datetime-local" value=${f.selesai} onChange=${e => set("selesai", e.target.value)}/></${KB.F}>
+          <${KB.F} l="Kendala yang sedang ditunggu (boleh kosong)" hint="Sparepart yang stoknya kurang sudah tampil otomatis"><input value=${f.kendala} maxLength="240" onChange=${e => set("kendala", e.target.value)} placeholder="mis. menunggu persetujuan asuransi"/></${KB.F}>
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap">${KENDALA_CEPAT.map(k => html`<button key=${k} type="button" class="chip" style="cursor:pointer" onClick=${() => set("kendala", k)}>+ ${k}</button>`)}</div>
+        <${KB.F} l="Pesan untuk pelanggan (boleh kosong)"><textarea rows="2" maxLength="400" value=${f.pesan} onChange=${e => set("pesan", e.target.value)} placeholder="mis. Bumper sudah dicat, besok pagi dipoles dan dipasang kembali."></textarea></${KB.F}>
+        <div class="row" style="gap:8px;align-items:center"><${KB.Btn} cls="pri" disabled=${!ubah} onClick=${simpan}>Simpan info pelanggan</${KB.Btn}>${pt.t && html`<span class="small muted">Terakhir diubah ${KB.tglJam(pt.t)}</span>`}</div>`}`}
+  </div>`;
+};
+
 const Ringkasan = ({ wo }) => {
   const s = KB.useStore(); const k = KB.kendaraanOf(wo), p = KB.pelangganOf(wo), pb = wo.pembayar || {}, c = KB.woCalc(wo);
   const hist = s.wo.filter(w => w.kendaraanId === wo.kendaraanId && w.id !== wo.id);
@@ -530,6 +568,7 @@ const Ringkasan = ({ wo }) => {
       ${Row("Odometer", wo.odometer ? KB.rpS(wo.odometer) + " km" : "")}${Row("BBM", wo.bbm)}${Row("Pemilik", p.nama)}${Row("HP/WA", p.telp)}${Row("Alamat", p.alamat)}${Row("NPWP", p.npwp)}
     </tbody></table></div>
     <div class="stack">
+      <${PantauPanel} wo=${wo}/>
       <div class="panel"><h2>Keluhan & penerimaan</h2><p style="margin-top:8px;white-space:pre-wrap">${wo.keluhan || "–"}</p>
         ${wo.bawaan && html`<p class="small muted" style="margin-top:8px">Barang bawaan: ${wo.bawaan}</p>`}
         <p class="small muted" style="margin-top:4px">SA: ${wo.sa || "–"} · Stall: ${wo.stall || "–"} · Mekanik: ${(wo.mekanik || []).map(KB.mekNama).join(", ") || "–"}</p></div>

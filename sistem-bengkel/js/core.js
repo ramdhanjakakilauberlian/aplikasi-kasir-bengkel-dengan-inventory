@@ -27,6 +27,9 @@ KB.mkey = ms => { const d = new Date(ms); return d.getFullYear() + "-" + pad(d.g
 KB.tgl = ms => ms ? new Date(ms).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "–";
 KB.jam = ms => { const d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()); };
 KB.tglJam = ms => ms ? KB.tgl(ms) + " " + KB.jam(ms) : "–";
+/* unguessable link for the customer's progress page (32 hex characters) */
+KB.token = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+KB.pantauUrl = wo => wo && wo.pantauId ? location.origin + "/pantau/" + wo.pantauId : "";
 KB.uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 KB.sod = ms => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
 KB.parseDate = v => v ? new Date(v + "T00:00:00").getTime() : null;

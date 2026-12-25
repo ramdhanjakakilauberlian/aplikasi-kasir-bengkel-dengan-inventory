@@ -67,7 +67,7 @@ python server.py
 - **Diubah sedikit:**
   - `server.py` (4 baris)
   - `index.html` (alur login dan tombol "Kembali ke ERP")
-  - `nginx.conf` (aturan untuk `/erp`, `/kelola-website`, dan `/antri`)
+  - `nginx.conf` (aturan untuk `/erp`, `/kelola-website`, `/antri`, dan `/pantau`)
 - **Salinan asli ketiga file itu** disimpan di `kilau-berlian-data\sebelum-erp\`.
 - **Data ERP** disimpan di `kilau-berlian-data\erp.sqlite3`, dan fotonya di `kilau-berlian-data\erp-foto\`.
   - Folder `kilau-berlian-data` ini berada di luar folder website, jadi tidak bisa dibuka pengunjung.
@@ -123,7 +123,7 @@ Ikuti README website seperti biasa, lalu sesuaikan langkah-langkah ini:
    sudo chown -R www-data:www-data /var/www/kilau-berlian-data
    ```
 
-3. **Pasang nginx.** File `nginx.conf` sudah berisi aturan untuk `/erp`, `/kelola-website`, dan `/antri`. Salin ulang file itu ke nginx seperti di README, lalu jalankan:
+3. **Pasang nginx.** File `nginx.conf` sudah berisi aturan untuk `/erp`, `/kelola-website`, `/antri`, dan `/pantau`. Salin ulang file itu ke nginx seperti di README, lalu jalankan:
 
    ```
    sudo nginx -t && sudo systemctl reload nginx
@@ -216,3 +216,33 @@ dan halaman status hanya menampilkan data tiket milik pelanggan itu sendiri.
 
 **Penting:** QR mengarah ke `https://kilauberlian.com/antri`, jadi baru berfungsi setelah website versi ini
 berjalan di kilauberlian.com (lihat bagian "Di VPS"). Saat uji coba di komputer, buka `http://localhost:8000/antri`.
+
+## Halaman pantau pengerjaan untuk pelanggan
+
+Setiap WO punya halaman sendiri yang bisa dibuka pelanggan dari HP tanpa login, misalnya
+`kilauberlian.com/pantau/6d92...`. Link-nya acak dan panjang (32 karakter), jadi tidak bisa ditebak orang lain.
+
+**Yang dilihat pelanggan:**
+- status sekarang dalam satu kalimat ("Menunggu giliran dikerjakan", "Sedang dikerjakan: body repair & cat", "Selesai, siap diambil")
+- **perkiraan selesai**: hari & jam, dan tanda 🌙 **mobil menginap** bila pekerjaan melewati jam tutup
+- **yang sedang ditunggu**: sparepart yang sedang dipesan (dengan perkiraan tiba), persetujuan estimasi/asuransi, atau kendala yang diisi admin
+- 6 tahap pengerjaan dengan jamnya, daftar pekerjaan, status tiap sparepart, foto sebelum/proses/sesudah
+- total estimasi, atau tagihan dan sisa bayar setelah invoice dibuat
+- tombol chat WhatsApp dan telepon bengkel
+
+Yang **tidak pernah** ditampilkan: harga modal, harga per item, No. HP, alamat, nama lengkap pemilik, catatan internal.
+Halaman otomatis kedaluwarsa 30 hari setelah mobil diambil (7 hari bila WO dibatalkan).
+
+**Cara pakai di ERP** (buka WO → tab Ringkasan → panel "Halaman pantau pelanggan"):
+- **Kirim link ke pelanggan**: membuka WhatsApp ke nomor pelanggan dengan link sudah terisi. Pelanggan yang datang lewat
+  antrian QR juga otomatis melihat tombol "Pantau pengerjaan mobil Anda" di HP-nya begitu antriannya dijadikan WO.
+- **Janji selesai** (boleh kosong): bila diisi, waktu ini yang tampil ke pelanggan. Bila kosong, dihitung otomatis dari
+  jam kerja jasa di WO dan jam buka bengkel (Pengaturan → Bengkel → Jam buka / Jam tutup, bawaan 08.00–17.00, Minggu libur).
+- **Kendala** dan **Pesan untuk pelanggan** (boleh kosong): ada tombol pilihan cepat, mis. "Menunggu sparepart dari supplier".
+- Sparepart yang stoknya kurang tampil otomatis sebagai kendala; bila ada PO yang memuat barang itu, perkiraan tibanya
+  dihitung dari tanggal PO + lead time supplier. Setelah barang diterima, kendala hilang sendiri.
+- WO lama yang belum punya link: tekan **Buat link pantau**.
+- Pesan WA "kendaraan siap diambil" kini ikut menyertakan link ini.
+
+Sama seperti antrian, link ini baru bisa dibuka pelanggan setelah website versi ini berjalan di kilauberlian.com.
+

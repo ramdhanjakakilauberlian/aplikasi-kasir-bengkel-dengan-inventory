@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1e2b3c">
+<title>Pantau Servis · Bengkel Kilau Berlian</title>
+<link rel="icon" href="/antri/logo.png">
+<style>
+/* Calm palette shared with the ERP: navy for structure, one blue for actions, green = done, amber = waiting, red only for problems */
+:root{--ink:#1f2937;--muted:#5b6676;--line:#e2e7ee;--bg:#f2f4f7;--navy:#1e2b3c;--act:#1f6fb2;--act7:#185a91;--actbg:#e8f1fa;
+  --ok:#15803d;--okbg:#e6f6ec;--warn:#92400e;--warnbg:#fdf3dc;--bad:#b91c1c;--badbg:#fdeeee;--wa:#13773c}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+header{background:var(--navy);color:#fff;padding:16px 18px 34px;padding-top:max(16px,env(safe-area-inset-top))}
+.brand{display:flex;align-items:center;gap:12px;max-width:560px;margin:0 auto}
+.brand img{width:44px;height:44px;border-radius:50%;background:#fff;object-fit:contain}
+.brand b{display:block;font-size:17px;letter-spacing:.04em}
+.brand b span{color:#ff8a85}
+.brand small{color:#b6c2d1;font-size:13px}
+main{max-width:560px;margin:-22px auto 0;padding:0 14px 32px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 4px 14px -4px rgba(30,43,60,.10)}
+.card+.card{margin-top:12px}
+h2{font-size:15px;margin:0 0 10px;color:var(--navy)}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+/* vehicle + status */
+.plat{display:inline-block;font:700 15px/1 ui-monospace,"JetBrains Mono",Consolas,monospace;letter-spacing:.08em;background:#fff;border:2px solid var(--navy);border-radius:6px;padding:6px 10px;color:var(--navy)}
+.mobil{font-weight:700;font-size:18px;margin:10px 0 0;color:var(--navy)}
+.status{display:flex;gap:12px;align-items:flex-start;margin-top:16px;padding:14px;border-radius:14px;background:var(--actbg)}
+.status .dot{flex:none;width:14px;height:14px;border-radius:50%;background:var(--act);margin-top:5px;box-shadow:0 0 0 5px rgba(31,111,178,.18)}
+.status b{display:block;font-size:17px;line-height:1.35;color:var(--navy)}
+.status.ok{background:var(--okbg)} .status.ok .dot{background:var(--ok);box-shadow:0 0 0 5px rgba(21,128,61,.18)}
+.status.warn{background:var(--warnbg)} .status.warn .dot{background:#d97706;box-shadow:0 0 0 5px rgba(217,119,6,.2)}
+.status.bad{background:var(--badbg)} .status.bad .dot{background:var(--bad);box-shadow:none}
+.status.jalan .dot{animation:napas 2.4s ease-in-out infinite}
+@keyframes napas{50%{box-shadow:0 0 0 9px rgba(31,111,178,.06)}}
+@media (prefers-reduced-motion:reduce){.status .dot{animation:none!important}}
+/* finish time */
+.eta{margin-top:12px;border:1.5px solid var(--line);border-radius:14px;padding:14px}
+.eta .l{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.eta .v{font-size:22px;font-weight:800;color:var(--navy);margin-top:2px;line-height:1.3}
+.eta .s{font-size:13px;color:var(--muted);margin-top:4px}
+.chip{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#eef2f6;color:var(--muted)}
+.chip.inap{background:#ede9fe;color:#5b21b6}
+.chip.ok{background:var(--okbg);color:var(--ok)} .chip.warn{background:var(--warnbg);color:var(--warn)} .chip.act{background:var(--actbg);color:var(--act7)}
+.inap-info{margin-top:10px;background:#f5f3ff;border-radius:12px;padding:10px 12px;font-size:14px;color:#4c1d95}
+/* waiting reasons and message */
+.kendala{margin-top:12px;background:var(--warnbg);border-radius:14px;padding:12px 14px;color:var(--warn);font-size:14px}
+.kendala b{display:block;font-size:15px;margin-bottom:4px}
+.kendala ul{margin:0;padding-left:18px}
+.kendala li+li{margin-top:4px}
+.pesan{margin-top:12px;border-left:4px solid var(--act);background:#f7fafd;border-radius:0 12px 12px 0;padding:10px 14px;font-size:15px}
+.pesan small{display:block;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:2px}
+/* steps */
+.langkah{list-style:none;margin:0;padding:0}
+.langkah li{position:relative;display:grid;grid-template-columns:28px 1fr;gap:12px;padding-bottom:18px}
+.langkah li:last-child{padding-bottom:0}
+.langkah li::before{content:"";position:absolute;left:13px;top:28px;bottom:0;width:2px;background:var(--line)}
+.langkah li:last-child::before{display:none}
+.langkah .n{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;background:#fff;border:2px solid var(--line);color:var(--muted);position:relative}
+.langkah li.done .n{background:var(--ok);border-color:var(--ok);color:#fff}
+.langkah li.done::before{background:var(--ok)}
+.langkah li.now .n{background:var(--act);border-color:var(--act);color:#fff;box-shadow:0 0 0 4px rgba(31,111,178,.18)}
+.langkah b{display:block;font-size:15px;line-height:28px;color:var(--muted)}
+.langkah li.done b,.langkah li.now b{color:var(--navy)}
+.langkah .t{font-size:13px;color:var(--muted);margin-top:-4px}
+/* lists */
+.daftar{list-style:none;margin:0;padding:0}
+.daftar li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.daftar li:first-child{border-top:0;padding-top:0}
+.daftar .chip{flex:none;white-space:nowrap}
+.uang{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:15px}
+.uang .big{font-size:20px;font-weight:800;color:var(--navy)}
+/* photos */
+.foto h3{font-size:13px;color:var(--muted);margin:10px 0 6px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.grid a{display:block;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#e5e9ef}
+.grid img{width:100%;height:100%;object-fit:cover;display:block}
+/* actions */
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:14px;border:0;border-radius:14px;font:inherit;font-weight:700;font-size:16px;text-decoration:none;cursor:pointer}
+.btn.wa{background:var(--wa);color:#fff}
+.btn.line{background:#fff;color:var(--navy);border:1.5px solid #cdd5df;margin-top:10px}
+.btn svg{width:20px;height:20px}
+.foot{text-align:center;color:var(--muted);font-size:13px;margin-top:16px}
+.foot button{background:none;border:0;color:var(--act);font:inherit;font-weight:700;cursor:pointer;padding:4px}
+.kosong{text-align:center;padding:30px 10px}
+.kosong b{display:block;font-size:18px;color:var(--navy);margin-bottom:6px}
+.skel{height:14px;border-radius:7px;background:linear-gradient(90deg,#eef1f5,#f6f8fa,#eef1f5);background-size:200% 100%;animation:sk 1.2s infinite}
+@keyframes sk{to{background-position:-200% 0}}
+</style>
+</head>
+<body>
+<header><div class="brand"><img src="/antri/logo.png" alt="Logo Kilau Berlian"><div><b>KILAU BERLIA<span>N</span></b><small id="b-sub">Pantau servis kendaraan Anda</small></div></div></header>
+<main>
+  <div id="muat" class="card"><div class="skel" style="width:40%"></div><div class="skel" style="width:70%;margin-top:14px"></div><div class="skel" style="width:90%;margin-top:14px;height:60px"></div></div>
+  <div id="gagal" class="card kosong" hidden><b>Halaman tidak ditemukan</b><span id="gagal-teks" class="muted"></span></div>
+  <div id="isi" hidden>
+    <section class="card" aria-live="polite">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="plat" id="v-nopol"></span><span class="small muted" id="v-no"></span></div>
+      <p class="mobil" id="v-mobil"></p>
+      <p class="small muted" id="v-halo" style="margin:2px 0 0"></p>
+      <div class="status" id="v-status"><span class="dot" aria-hidden="true"></span><span><b id="v-st"></b><span class="small muted" id="v-sejak"></span></span></div>
+      <div class="eta" id="v-eta"><div class="l" id="eta-l">Perkiraan selesai</div><div class="v" id="eta-v"></div><div class="s" id="eta-s"></div><div id="eta-inap" class="inap-info" hidden></div></div>
+      <div class="kendala" id="v-kendala" hidden><b>Yang sedang kami tunggu</b><ul id="kendala-list"></ul></div>
+      <div class="pesan" id="v-pesan" hidden><small>Pesan dari bengkel</small><span id="pesan-teks"></span></div>
+    </section>
+    <section class="card"><h2>Tahapan pengerjaan</h2><ol class="langkah" id="v-langkah"></ol></section>
+    <section class="card" id="v-kerja-card" hidden><h2>Pekerjaan</h2><ul class="daftar" id="v-kerja"></ul></section>
+    <section class="card" id="v-part-card" hidden><h2>Sparepart</h2><ul class="daftar" id="v-part"></ul></section>
+    <section class="card" id="v-uang-card" hidden><h2 id="uang-h">Biaya</h2><div class="uang" id="v-uang"></div></section>
+    <section class="card foto" id="v-foto-card" hidden><h2>Foto kendaraan</h2><div id="v-foto"></div></section>
+    <section class="card"><h2>Ada pertanyaan?</h2>
+      <a class="btn wa" id="k-wa" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7a2.8 2.8 0 0 0 1.8-1.3 2.3 2.3 0 0 0 .2-1.3c-.1-.1-.3-.2-.5-.3Z"/></svg>Chat bengkel lewat WhatsApp</a>
+      <a class="btn line" id="k-telp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/></svg>Telepon bengkel</a>
+      <p class="small muted" id="k-alamat" style="margin:12px 0 0;text-align:center"></p>
+    </section>
+    <p class="foot"><span id="v-update"></span> · <button id="segarkan" type="button">Perbarui sekarang</button></p>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var tok = (location.pathname.match(/\/pantau\/([a-f0-9]{32})/) || [])[1] || "";
+  var data = null, timer = null;
+  var pad = function (n) { return ("0" + n).slice(-2); };
+  var jam = function (ms) { var d = new Date(ms); return pad(d.getHours()) + "." + pad(d.getMinutes()); };
+  var hariKe = function (ms) { var a = new Date(); a.setHours(0, 0, 0, 0); var b = new Date(ms); b.setHours(0, 0, 0, 0); return Math.round((b - a) / 86400000); };
+  var tgl = function (ms) { return new Date(ms).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" }); };
+  var kapan = function (ms) { var k = hariKe(ms); return (k === 0 ? "Hari ini" : k === 1 ? "Besok, " + tgl(ms) : k === -1 ? "Kemarin" : tgl(ms)); };
+  var kapanK = function (ms) { var k = hariKe(ms); return k === 0 ? "hari ini" : k === 1 ? "besok" : tgl(ms); };
+  var kapanJam = function (ms) { return kapan(ms) + ", sekitar pukul " + jam(ms); };
+  var lalu = function (ms) { var m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? "baru saja" : m < 60 ? m + " menit lalu" : m < 1440 ? Math.round(m / 60) + " jam lalu" : Math.round(m / 1440) + " hari lalu"; };
+  var rp = function (n) { return "Rp " + Math.round(n || 0).toLocaleString("id-ID"); };
+  var el = function (tag, cls, teks) { var e = document.createElement(tag); if (cls) e.className = cls; if (teks != null) e.textContent = teks; return e; };
+  var kosongkan = function (e) { while (e.firstChild) e.removeChild(e.firstChild); return e; };
+  var waNo = function (t) { t = String(t || "").replace(/\D/g, ""); return t.charAt(0) === "0" ? "62" + t.slice(1) : t; };
+
+  var LANGKAH = [
+    ["Mobil diterima", [1]], ["Diperiksa & dihitung biayanya", [2]], ["Dikerjakan mekanik", [3]],
+    ["Cek kualitas", [4]], ["Siap diambil", [5]], ["Sudah diambil", [6]]];
+
+  function gambar(d) {
+    data = d;
+    $("muat").hidden = true; $("gagal").hidden = true; $("isi").hidden = false;
+    document.title = d.nopol + " · Pantau Servis · " + d.bengkel.nama;
+    $("b-sub").textContent = "Pantau servis · " + d.bengkel.nama;
+    $("v-nopol").textContent = d.nopol || "";
+    $("v-no").textContent = d.no || "";
+    $("v-mobil").textContent = [d.kendaraan, d.warna].filter(Boolean).join(" · ");
+    $("v-halo").textContent = d.pemilik ? "Halo, " + d.pemilik + ". Halaman ini diperbarui otomatis." : "Halaman ini diperbarui otomatis.";
+
+    // the one sentence that matters most
+    var box = $("v-status"), st = d.status, ada = (d.kendala || []).length > 0;
+    box.className = "status " + (st === "selesai" || st === "diserahkan" ? "ok" : st === "batal" ? "bad" : ada ? "warn" : "jalan");
+    $("v-st").textContent = d.statusTeks;
+    $("v-sejak").textContent = d.sejak ? "Sejak " + kapanK(d.sejak) + " pukul " + jam(d.sejak) + " (" + lalu(d.sejak) + ")" : "";
+
+    // when will it be done
+    var eta = $("v-eta"), inap = $("eta-inap"); inap.hidden = true; eta.hidden = false;
+    if (st === "booking") { $("eta-l").textContent = "Jadwal kedatangan"; $("eta-v").textContent = d.jadwal ? kapanJam(d.jadwal) : "Belum dijadwalkan"; $("eta-s").textContent = "Jam buka bengkel " + d.bengkel.jam + "."; }
+    else if (st === "selesai") { $("eta-l").textContent = "Mobil Anda"; $("eta-v").textContent = "Sudah bisa diambil"; $("eta-s").textContent = "Jam buka bengkel " + d.bengkel.jam + ". Bawa nomor polisi atau tunjukkan halaman ini."; }
+    else if (st === "diserahkan") { $("eta-l").textContent = "Terima kasih"; $("eta-v").textContent = "Mobil sudah diambil"; $("eta-s").textContent = d.garansi ? "Garansi pekerjaan berlaku sampai " + tgl(d.garansi) + "." : ""; }
+    else if (st === "batal") { eta.hidden = true; }
+    else if (d.perkiraan) {
+      $("eta-l").textContent = "Perkiraan selesai";
+      $("eta-v").textContent = kapanJam(d.perkiraan);
+      $("eta-s").textContent = d.sumber === "bengkel" ? "Waktu ini ditetapkan oleh bengkel." : "Dihitung otomatis dari lama pekerjaan dan jam kerja bengkel. Bisa bergeser bila ada temuan baru; kami akan mengabari Anda.";
+      if (d.menginap) { inap.hidden = false; inap.textContent = "🌙 Mobil perlu menginap di bengkel. Pekerjaan butuh lebih dari sisa jam kerja hari ini. Mobil disimpan di area bengkel yang aman dan kami lanjutkan besok pagi."; }
+    } else {
+      $("eta-l").textContent = "Perkiraan selesai";
+      $("eta-v").textContent = st === "diterima" || st === "estimasi" ? "Sedang kami hitung" : "Menunggu kepastian";
+      $("eta-s").textContent = st === "diterima" || st === "estimasi" ? "Perkiraan waktu muncul setelah pemeriksaan dan estimasi biaya selesai." : ada ? "Perkiraan waktu muncul setelah hal di bawah ini beres." : "Kami akan memperbarui perkiraan waktunya segera.";
+    }
+
+    var kl = kosongkan($("kendala-list"));
+    (d.kendala || []).forEach(function (k) { kl.appendChild(el("li", "", k.teks + (k.tiba ? " (perkiraan tiba " + kapanK(k.tiba) + ")" : ""))); });
+    $("v-kendala").hidden = !ada || st === "selesai" || st === "diserahkan";
+    $("v-pesan").hidden = !d.pesan; $("pesan-teks").textContent = d.pesan || "";
+
+    // steps with the time each one was reached
+    var waktu = {}; (d.riwayat || []).forEach(function (r) { var tp = { diterima: 1, estimasi: 2, menunggu: 2, antre: 3, mesin: 3, body: 3, qc: 4, selesai: 5, diserahkan: 6 }[r.s]; if (tp && !waktu[tp]) waktu[tp] = r.t; });
+    if (!waktu[1] && d.masuk && d.tahap >= 1) waktu[1] = d.masuk;
+    var ol = kosongkan($("v-langkah"));
+    LANGKAH.forEach(function (x, i) {
+      var n = i + 1, li = el("li", d.tahap > n || (d.tahap === n && n >= 5) ? "done" : d.tahap === n ? "now" : "");
+      li.appendChild(el("span", "n", d.tahap > n || (d.tahap === n && n >= 5) ? "✓" : String(n)));
+      var tx = el("span"); tx.appendChild(el("b", "", x[0]));
+      var ket = waktu[n] ? kapan(waktu[n]) + " " + jam(waktu[n]) : "";
+      if (d.tahap === n && n < 5) ket = (n === 2 && st === "menunggu" ? "Menunggu persetujuan" : n === 3 && st === "antre" ? "Menunggu giliran" : "Sedang berlangsung") + (waktu[n] ? " · mulai " + kapanK(waktu[n]) + " " + jam(waktu[n]) : "");
+      if (ket) tx.appendChild(el("div", "t", ket));
+      li.appendChild(tx); ol.appendChild(li);
+    });
+    if (st === "batal") { ol.parentNode.hidden = true; }
+
+    var ul = kosongkan($("v-kerja"));
+    (d.pekerjaan || []).forEach(function (p) { ul.appendChild(el("li", "", p)); });
+    if (!(d.pekerjaan || []).length && d.keluhan) ul.appendChild(el("li", "", "Keluhan: " + d.keluhan));
+    $("v-kerja-card").hidden = !ul.children.length;
+
+    var pl = kosongkan($("v-part")), LBL = { tersedia: ["Tersedia", "ok"], terpasang: ["Terpasang", "ok"], dipesan: ["Sedang dipesan", "warn"], "perlu dipesan": ["Perlu dipesan", "warn"] };
+    (d.parts || []).forEach(function (p) { var li = el("li"); li.appendChild(el("span", "", p.nama)); var lb = LBL[p.status] || [p.status, ""]; li.appendChild(el("span", "chip " + lb[1], lb[0] + (p.tiba ? " · tiba " + kapanK(p.tiba) : ""))); pl.appendChild(li); });
+    $("v-part-card").hidden = !pl.children.length;
+
+    var u = d.uang, ub = kosongkan($("v-uang"));
+    if (u) {
+      var baris = function (l, v, big) { ub.appendChild(el("span", big ? "" : "muted", l)); ub.appendChild(el("span", big ? "big" : "", v)); };
+      if (u.jenis === "estimasi") {
+        $("uang-h").textContent = "Estimasi biaya";
+        baris("Total estimasi", rp(u.total), true);
+        if (u.asuransi) baris("Ditanggung asuransi, own risk Anda", rp(u.ownRisk));
+        ub.appendChild(el("span", "small muted", "Bisa berubah bila ada tambahan pekerjaan; setiap tambahan akan kami minta persetujuan Anda dulu.")).style.gridColumn = "1 / -1";
+      } else {
+        $("uang-h").textContent = "Tagihan";
+        baris("Total invoice", rp(u.total));
+        if (!u.bagianAnda) baris("Bagian Anda", "Rp 0 · ditagihkan ke asuransi/perusahaan", true);
+        else {
+          if (u.bagianAnda !== u.total) baris("Bagian yang Anda bayar", rp(u.bagianAnda));
+          baris(u.sisa > 0 ? "Sisa yang perlu dibayar" : "Status", u.sisa > 0 ? rp(u.sisa) : "Lunas ✓", true);
+        }
+      }
+    }
+    $("v-uang-card").hidden = !u || st === "batal";
+
+    var fw = kosongkan($("v-foto")), GR = { masuk: "Saat mobil masuk", proses: "Proses pengerjaan", selesai: "Hasil akhir" };
+    ["masuk", "proses", "selesai"].forEach(function (g) {
+      var xs = (d.foto || []).filter(function (f) { return f.grup === g; }); if (!xs.length) return;
+      fw.appendChild(el("h3", "", GR[g])); var gr = el("div", "grid");
+      xs.forEach(function (f) { var a = el("a"); a.href = "/pantau/foto/" + tok + "/" + f.id; a.target = "_blank"; a.rel = "noopener"; var im = el("img"); im.src = a.href; im.alt = GR[g]; im.loading = "lazy"; a.appendChild(im); gr.appendChild(a); });
+      fw.appendChild(gr);
+    });
+    $("v-foto-card").hidden = !fw.children.length;
+
+    var b = d.bengkel, wa = waNo(b.telp);
+    $("k-wa").hidden = !wa; $("k-wa").href = "https://wa.me/" + wa + "?text=" + encodeURIComponent("Halo " + b.nama + ", saya ingin menanyakan servis mobil " + d.nopol + " (" + d.no + ").");
+    $("k-telp").hidden = !b.telp; $("k-telp").href = "tel:" + String(b.telp || "").replace(/[^\d+]/g, "");
+    $("k-alamat").textContent = [b.alamat, "Buka " + b.jam].filter(Boolean).join(" · ");
+    $("v-update").textContent = "Diperbarui pukul " + jam(d.sekarang);
+  }
+
+  function gagal(msg) { $("muat").hidden = true; $("isi").hidden = true; $("gagal").hidden = false; $("gagal-teks").textContent = msg; }
+
+  function muat() {
+    if (!tok) return gagal("Link tidak lengkap. Buka lagi link dari pesan WhatsApp bengkel.");
+    fetch("/pantau/data?t=" + tok, { cache: "no-store" }).then(function (r) {
+      return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || "Gagal memuat"); return j; });
+    }).then(gambar).catch(function (e) { if (!data) gagal(e.message || "Tidak bisa terhubung. Periksa internet Anda lalu muat ulang."); });
+  }
+  $("segarkan").addEventListener("click", muat);
+  muat();
+  timer = setInterval(function () { if (!document.hidden && data && data.status !== "diserahkan" && data.status !== "batal") muat(); }, 60000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && data) muat(); });
+})();
+</script>
+</body>
+</html>
