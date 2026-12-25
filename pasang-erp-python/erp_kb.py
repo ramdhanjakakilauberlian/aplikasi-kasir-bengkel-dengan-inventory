@@ -390,7 +390,7 @@ def handle_get(h, path):
     if path == "/antri/status":
         return antri_status(h)
     if path == "/antri/fitur":
-        h.json_out(200, {"ktp": ai_aktif()})
+        h.json_out(200, {"ktp": ai_aktif(), "stnk": ai_aktif()})
         return True
     if path.startswith("/erp-app"):
         h.send_error(404)             # served only through /erp/..., behind the login
@@ -470,7 +470,9 @@ def handle_post(h, path):
     if path == "/antri/ambil":
         return antri_ambil(h)
     if path == "/antri/ktp":
-        return antri_ktp(h)
+        return antri_foto(h, "ktp")
+    if path == "/antri/stnk":
+        return antri_foto(h, "stnk")
     if not path.startswith("/erp/api"):
         return False
     if not h.same_origin():
@@ -605,7 +607,7 @@ def antri_ambil(h):
         h.json_out(403, {"error": "Permintaan ditolak. Buka halaman antrian dari QR di bengkel."})
         return True
     try:
-        body = json.loads(h.read_body(8 * 1024) or b"{}")
+        body = json.loads(h.read_body(12 * 1024) or b"{}")
     except Exception:
         h.json_out(400, {"error": "Data tidak valid."})
         return True
@@ -618,6 +620,7 @@ def antri_ambil(h):
     nama, telp, nopol = _teks(body.get("nama"), 60), re.sub(r"[^\d+]", "", str(body.get("telp") or ""))[:16], _nopol(body.get("nopol"))
     mobil, keluhan, alamat = _teks(body.get("mobil"), 60), _teks(body.get("keluhan"), 500), _teks(body.get("alamat"), 160)
     layanan = body.get("layanan") if body.get("layanan") in LAYANAN else "Lainnya"
+    unit = _unit(body.get("unit"))      # from the customer's STNK photo, if they took one
     if len(nama) < 2:
         return _tolak(h, "Isi nama Anda.")
     if len(re.sub(r"\D", "", telp)) < 9:
@@ -664,6 +667,8 @@ def antri_ambil(h):
             n = (json.loads(r[0]).get("n", 0) if r else 0) + 1
             d = {"no": n, "kode": "A-%03d" % n, "tgl": hari, "t": int(now * 1000), "nama": nama, "telp": telp, "nopol": nopol,
                  "mobil": mobil, "alamat": alamat, "layanan": layanan, "keluhan": keluhan, "status": "menunggu", "sumber": "qr"}
+            if any(unit.values()):
+                d["unit"] = unit
             tulis = [(seq, {"n": n})] + _cocokkan_pelanggan(d, now) + [("antrian/" + tid, d)]
             rv = _naik_rev()
             for path, data in tulis:
@@ -703,6 +708,13 @@ def _cocokkan_pelanggan(d, now):
     out, t = [], int(now * 1000)
     if kend and kend[1].get("nopol"):
         d["nopol"] = kend[1]["nopol"]        # use the registered spelling (e.g. "B 3956 EWV", not "B3956EWV")
+    # STNK data fills only the empty fields of a registered vehicle; nothing already recorded is overwritten.
+    unit = d.get("unit") or {}
+    if kend:
+        isi = {k: v for k, v in unit.items() if v and not str(kend[1].get(k) or "").strip()}
+        if isi:
+            kend = (kend[0], dict(kend[1], **isi))
+            out.append(("kendaraan/" + kend[0], kend[1]))
     if kend and pel:
         d.update({"kendaraanId": kend[0], "pelangganId": pel[0], "pelLama": True, "pemilik": pel[1].get("nama", "")})
         sama = _hp(pel[1].get("telp")) == _hp(d["telp"])
@@ -726,10 +738,12 @@ def _cocokkan_pelanggan(d, now):
         out.append(("pelanggan/" + pel[0], pel[1]))
         d["pelLama"] = False
     if kend:   # plate known but its owner record is missing: link it to this customer
+        out = [x for x in out if x[0] != "kendaraan/" + kend[0]]
         out.append(("kendaraan/" + kend[0], dict(kend[1], pelangganId=pel[0])))
     else:
-        kend = (secrets.token_hex(7), {"nopol": d["nopol"], "merk": d.get("mobil", ""), "tipe": "", "tahun": "", "warna": "", "vin": "", "noMesin": "",
-                                       "pelangganId": pel[0], "dibuat": t, "sumber": "antrian"})
+        kend = (secrets.token_hex(7), {"nopol": d["nopol"], "merk": unit.get("merk") or d.get("mobil", ""), "tipe": unit.get("tipe", ""),
+                                       "tahun": unit.get("tahun", ""), "warna": unit.get("warna", ""), "vin": unit.get("vin", ""),
+                                       "noMesin": unit.get("noMesin", ""), "pelangganId": pel[0], "dibuat": t, "sumber": "antrian"})
         out.append(("kendaraan/" + kend[0], kend[1]))
     d["kendaraanId"], d["pelangganId"], d["kendBaru"] = kend[0], pel[0], True
     return out
@@ -756,11 +770,37 @@ def _tanpa_nik(v):
     return re.sub(r"\s*,(\s*,)+", ",", v).strip(" ,")
 
 
-def antri_ktp(h):
+STNK_PROMPT = """Foto terlampir seharusnya STNK kendaraan Indonesia. Salin data KENDARAAN persis seperti tertulis:
+- nopol: "Nomor Registrasi", contoh "B 1234 ABC" (pakai spasi).
+- merk: "Merk"; tipe: "Type"/"Tipe".
+- tahun: "Tahun Pembuatan" (4 angka). BUKAN "Tahun Registrasi".
+- warna: "Warna" kendaraan. BUKAN "Warna TNKB" (warna pelat).
+- noRangka: "No. Rangka/NIK/VIN" (biasanya 17 karakter). noMesin: "No. Mesin".
+Jangan menuliskan nama atau alamat pemilik.
+Jawab HANYA JSON: {"nopol":"","merk":"","tipe":"","tahun":"","warna":"","noRangka":"","noMesin":"","stnk":true}
+Kosongkan yang tidak terbaca, jangan menebak. Jika foto bukan STNK, jawab dengan "stnk":false."""
+
+
+def _kode(v, n=25):
+    return re.sub(r"[^A-Z0-9]", "", str(v or "").upper())[:n]
+
+
+def _unit(u):
+    """Vehicle data from an STNK photo (or sent back by the queue form): cleaned, vehicle fields only."""
+    u = u if isinstance(u, dict) else {}
+    return {"merk": _teks(u.get("merk"), 40), "tipe": _teks(u.get("tipe"), 40),
+            "tahun": (re.search(r"(19|20)\d{2}", str(u.get("tahun") or "")) or [""])[0],
+            "warna": _teks(u.get("warna"), 30).upper(), "vin": _kode(u.get("vin") or u.get("noRangka")),
+            "noMesin": _kode(u.get("noMesin"))}
+
+
+def antri_foto(h, jenis):
+    """Reads a KTP (name + address only, never the NIK) or an STNK (vehicle data only) for the queue form."""
+    nama_dok = jenis.upper()
     if not h.same_origin():
         return _tolak(h, "Permintaan ditolak.", 403)
     if not ai_aktif():
-        return _tolak(h, "Baca KTP otomatis belum tersedia. Silakan isi manual.", 503)
+        return _tolak(h, "Baca %s otomatis belum tersedia. Silakan isi manual." % nama_dok, 503)
     ip = h.client_ip()
     if ip in ("127.0.0.1", "::1") or h.client_address[0] in ("127.0.0.1", "::1"):
         ip = (h.headers.get("CF-Connecting-IP") or ip).strip()[:64]
@@ -771,8 +811,8 @@ def antri_ktp(h):
         jejak = [t for t in _ktp_ip.get(ip, []) if now - t < 600]
         if _ktp_hari["tgl"] != hari:
             _ktp_hari.update(tgl=hari, n=0)
-        if len(jejak) >= 5 or _ktp_hari["n"] >= 300:
-            return _tolak(h, "Terlalu sering membaca KTP. Silakan isi manual.", 429)
+        if len(jejak) >= 8 or _ktp_hari["n"] >= 500:
+            return _tolak(h, "Terlalu sering membaca foto. Silakan isi manual.", 429)
         jejak.append(now)
         _ktp_ip[ip] = jejak
         _ktp_hari["n"] += 1
@@ -791,16 +831,28 @@ def antri_ktp(h):
     else:
         return _tolak(h, "File harus berupa foto (JPG, PNG, atau WebP).")
     # The photo is only held in memory for this request: never written to disk, never logged.
+    gagal = "%s belum bisa dibaca sekarang. Silakan isi manual." % nama_dok
     try:
-        d = ambil_json(tanya_ai(KTP_PROMPT, [{"type": mime, "data": base64.b64encode(raw).decode()}], effort="low"))
+        d = ambil_json(tanya_ai(KTP_PROMPT if jenis == "ktp" else STNK_PROMPT,
+                                [{"type": mime, "data": base64.b64encode(raw).decode()}], effort="low"))
+        if not isinstance(d, dict):
+            raise ErpError("bukan objek JSON")
     except ErpError as e:
-        sys.stderr.write("KTP: %s\n" % e)
-        return _tolak(h, "KTP belum bisa dibaca sekarang. Silakan isi manual.", 502)
+        sys.stderr.write("%s: %s\n" % (nama_dok, e))
+        return _tolak(h, gagal, 502)
     except Exception as e:
-        sys.stderr.write("KTP ERROR %r\n" % (e,))
-        return _tolak(h, "KTP belum bisa dibaca sekarang. Silakan isi manual.", 502)
-    nama, alamat = _tanpa_nik(_teks(d.get("nama"), 60)), _tanpa_nik(_teks(d.get("alamat"), 160))
-    if d.get("ktp") is False or not (nama or alamat):
-        return _tolak(h, "Foto tidak terbaca sebagai KTP. Foto ulang lebih dekat dan terang, atau isi manual.", 422)
-    h.json_out(200, {"nama": nama, "alamat": alamat})   # only these two fields, nothing else from the card
+        sys.stderr.write("%s ERROR %r\n" % (nama_dok, e))
+        return _tolak(h, gagal, 502)
+    if jenis == "ktp":
+        nama, alamat = _tanpa_nik(_teks(d.get("nama"), 60)), _tanpa_nik(_teks(d.get("alamat"), 160))
+        if d.get("ktp") is False or not (nama or alamat):
+            return _tolak(h, "Foto tidak terbaca sebagai KTP. Foto ulang lebih dekat dan terang, atau isi manual.", 422)
+        h.json_out(200, {"nama": nama, "alamat": alamat})   # only these two fields, nothing else from the card
+        return True
+    u = _unit(d)
+    nopol = _nopol(d.get("nopol"))
+    if d.get("stnk") is False or not (nopol or u["tahun"] or u["vin"]):
+        return _tolak(h, "Foto tidak terbaca sebagai STNK. Foto ulang lebih dekat dan terang, atau isi manual.", 422)
+    u["nopol"] = nopol
+    h.json_out(200, u)   # vehicle data only; the owner's name and address on the STNK are not returned
     return True

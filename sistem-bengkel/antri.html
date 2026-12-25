@@ -50,10 +50,15 @@ button{font:inherit;cursor:pointer}
 .status.batal{background:var(--badbg);color:var(--bad)}
 @keyframes kedip{50%{opacity:.75}}
 @media (prefers-reduced-motion:reduce){.status.panggil{animation:none}}
-.ktp{display:flex;gap:12px;align-items:center;background:#f1f1f3;border:1.5px dashed #a1a1aa;border-radius:14px;padding:12px 14px;margin-bottom:4px}
-.ktp p{margin:0;font-size:13px;color:var(--muted);flex:1}
+.ktp{display:block;background:#f1f1f3;border:1.5px dashed #a1a1aa;border-radius:14px;padding:12px 14px;margin-bottom:4px}
+.ktp p{margin:0 0 10px;font-size:13px;color:var(--muted)}
+.ktp .dua{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ktp .dua button[data-ok]{background:var(--ok)}
+.stnk-info{font-size:13px;color:var(--muted);margin-top:6px}
+.stnk-info b{color:var(--ink);font-family:ui-monospace,Menlo,Consolas,monospace}
+.warn{background:#fff7e6;color:#8a5a00;border-radius:12px;padding:10px 14px;margin-top:10px;font-size:14px}
 .ktp p b{display:block;color:var(--ink);font-size:15px}
-.ktp button{flex:none;border:0;border-radius:12px;background:var(--dark);color:#fff;font-weight:700;padding:11px 14px;font-size:15px}
+.ktp button{width:100%;border:0;border-radius:12px;background:var(--dark);color:#fff;font-weight:700;padding:11px 14px;font-size:15px}
 .ktp button[disabled]{opacity:.6}
 .ok{background:var(--okbg);color:var(--ok);border-radius:12px;padding:10px 14px;margin-top:10px;font-size:14px}
 .foot{color:var(--muted);font-size:13px;text-align:center;margin-top:18px}
@@ -68,11 +73,17 @@ button{font:inherit;cursor:pointer}
     <p class="sub">Isi data di bawah, lalu tunggu nomor Anda dipanggil. Halaman ini akan memberi tahu saat giliran Anda tiba.</p>
     <form id="f" novalidate>
       <div class="ktp" id="ktp-box" hidden>
-        <p><b>Isi cepat dengan foto KTP</b>Nama dan alamat terisi otomatis. NIK dan foto tidak disimpan.</p>
-        <button type="button" id="ktp-btn">📷 Foto KTP</button>
+        <p><b>Isi cepat dengan foto</b>Foto KTP untuk nama &amp; alamat, foto STNK untuk data mobil. NIK dan fotonya tidak disimpan.</p>
+        <div class="dua">
+          <button type="button" id="ktp-btn" data-label="📷 Foto KTP">📷 Foto KTP</button>
+          <button type="button" id="stnk-btn" data-label="📷 Foto STNK">📷 Foto STNK</button>
+        </div>
         <input type="file" id="ktp-file" accept="image/*" hidden>
+        <input type="file" id="stnk-file" accept="image/*" hidden>
+        <div class="stnk-info" id="stnk-info" hidden></div>
       </div>
       <div class="ok" id="ktp-ok" role="status" hidden></div>
+      <div class="warn" id="stnk-warn" role="status" hidden></div>
       <label for="nama">Nama <i>*</i></label>
       <input id="nama" name="nama" autocomplete="name" maxlength="60" required>
       <label for="telp">No. HP / WhatsApp <i>*</i></label>
@@ -162,6 +173,7 @@ button{font:inherit;cursor:pointer}
     e.preventDefault();
     var err = $("err"), b = $("kirim"), isi = {};
     ["nama", "telp", "nopol", "alamat", "mobil", "layanan", "keluhan", "situs"].forEach(function (k) { isi[k] = $(k).value.trim(); });
+    if (unit) isi.unit = unit;
     var salah = isi.nama.length < 2 ? "Isi nama Anda." : isi.telp.replace(/\D/g, "").length < 9 ? "Isi nomor HP / WhatsApp yang aktif."
       : isi.nopol.replace(/[^A-Za-z0-9]/g, "").length < 3 ? "Isi nomor polisi kendaraan." : isi.alamat.length < 5 ? "Isi alamat Anda." : "";
     if (salah) { err.textContent = salah; err.hidden = false; return; }
@@ -177,8 +189,14 @@ button{font:inherit;cursor:pointer}
       .then(function () { b.disabled = false; b.textContent = "Ambil nomor antrian"; });
   });
 
-  // KTP photo: fills only name and address. The server drops the NIK; the photo is never stored.
-  fetch("/antri/fitur", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (f) { if (f.ktp) $("ktp-box").hidden = false; }).catch(function () {});
+  // Photo help: KTP fills only name and address (the server drops the NIK); STNK fills the vehicle data.
+  // Photos are never stored. The buttons only appear when the workshop has the AI feature switched on.
+  var unit = null;
+  fetch("/antri/fitur", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (f) {
+    if (f.ktp || f.stnk) $("ktp-box").hidden = false;
+    if (!f.stnk) $("stnk-btn").hidden = true;
+    if (!f.ktp) $("ktp-btn").hidden = true;
+  }).catch(function () {});
   function kecilkan(file) {
     return new Promise(function (ok, gagal) {
       var url = URL.createObjectURL(file), img = new Image();
@@ -192,23 +210,42 @@ button{font:inherit;cursor:pointer}
       img.src = url;
     });
   }
-  $("ktp-btn").addEventListener("click", function () { $("ktp-file").click(); });
-  $("ktp-file").addEventListener("change", function (e) {
-    var file = e.target.files && e.target.files[0]; e.target.value = ""; if (!file) return;
-    var b = $("ktp-btn"), err = $("err"), ok = $("ktp-ok");
-    b.disabled = true; b.textContent = "Membaca KTP…"; err.hidden = true; ok.hidden = true;
+  var nop = function (v) { return String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); };
+  function bacaFoto(jenis, file, selesai) {
+    var b = $(jenis + "-btn"), err = $("err");
+    b.disabled = true; b.textContent = "Membaca " + jenis.toUpperCase() + "…"; err.hidden = true;
     kecilkan(file).then(function (data) {
-      return fetch("/antri/ktp", { method: "POST", headers: { "Content-Type": "application/json", "X-KB": "1" }, body: JSON.stringify({ data: data }) });
+      return fetch("/antri/" + jenis, { method: "POST", headers: { "Content-Type": "application/json", "X-KB": "1" }, body: JSON.stringify({ data: data }) });
     }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
-      .then(function (x) {
-        if (!x.ok) throw new Error(x.j.error || "KTP belum bisa dibaca.");
-        if (x.j.nama) $("nama").value = x.j.nama;
-        if (x.j.alamat) $("alamat").value = x.j.alamat;
-        ok.textContent = "Nama dan alamat sudah terisi dari KTP. Periksa lagi, lalu lengkapi No. HP, nomor polisi, dan keluhan.";
-        ok.hidden = false; $("telp").focus();
-      })
-      .catch(function (ex) { err.textContent = ex.message && ex.message !== "Failed to fetch" ? ex.message : "Koneksi terputus. Coba lagi, atau isi manual."; err.hidden = false; })
-      .then(function () { b.disabled = false; b.textContent = "📷 Foto KTP"; });
+      .then(function (x) { if (!x.ok) throw new Error(x.j.error || "Foto belum bisa dibaca."); selesai(x.j); b.setAttribute("data-ok", "1"); b.textContent = "✓ " + jenis.toUpperCase() + " terbaca"; })
+      .catch(function (ex) { b.textContent = b.getAttribute("data-label"); err.textContent = ex.message && ex.message !== "Failed to fetch" ? ex.message : "Koneksi terputus. Coba lagi, atau isi manual."; err.hidden = false; })
+      .then(function () { b.disabled = false; });
+  }
+  function pasang(jenis, selesai) {
+    $(jenis + "-btn").addEventListener("click", function () { $(jenis + "-file").click(); });
+    $(jenis + "-file").addEventListener("change", function (e) { var f = e.target.files && e.target.files[0]; e.target.value = ""; if (f) bacaFoto(jenis, f, selesai); });
+  }
+  pasang("ktp", function (j) {
+    if (j.nama) $("nama").value = j.nama;
+    if (j.alamat) $("alamat").value = j.alamat;
+    var ok = $("ktp-ok"); ok.textContent = "Nama dan alamat sudah terisi dari KTP. Periksa lagi, lalu lengkapi No. HP dan keluhan.";
+    ok.hidden = false; $("telp").focus();
+  });
+  pasang("stnk", function (j) {
+    var w = $("stnk-warn"); w.hidden = true;
+    if (j.nopol && !$("nopol").value.trim()) $("nopol").value = j.nopol;
+    else if (j.nopol && nop(j.nopol) !== nop($("nopol").value)) {
+      w.textContent = "Nomor polisi di STNK terbaca " + j.nopol + ", berbeda dengan yang Anda isi (" + $("nopol").value.trim() + "). Pastikan STNK milik mobil yang dibawa."; w.hidden = false;
+    }
+    var m = [j.merk, j.tipe, j.tahun].filter(Boolean).join(" ");
+    if (m) $("mobil").value = m.slice(0, 60);
+    unit = { merk: j.merk, tipe: j.tipe, tahun: j.tahun, warna: j.warna, vin: j.vin, noMesin: j.noMesin };
+    var info = $("stnk-info"); info.textContent = "";
+    [["Tahun", j.tahun], ["Warna", j.warna], ["No. rangka", j.vin], ["No. mesin", j.noMesin]].forEach(function (p) {
+      if (!p[1]) return; var sp = document.createElement("span"); sp.style.marginRight = "10px";
+      sp.appendChild(document.createTextNode(p[0] + " ")); var bb = document.createElement("b"); bb.textContent = p[1]; sp.appendChild(bb); info.appendChild(sp);
+    });
+    info.hidden = !info.childNodes.length;
   });
 
   if (awal && awal.id && awal.tgl === hari()) pantau(awal.id);

@@ -161,12 +161,19 @@ Pelanggan yang datang scan poster QR, lalu terbuka halaman `kilauberlian.com/ant
 Di situ mereka isi nama, No. HP, alamat, nomor polisi, mobil, keperluan, dan keluhan, lalu langsung dapat nomor antrian
 (A-001, A-002, ... mulai lagi dari A-001 setiap hari). Halaman itu memberi tahu otomatis saat nomornya dipanggil.
 
-**Foto KTP (isi cepat):** kalau Fitur AI aktif, form antrian menampilkan tombol **Foto KTP**. Nama dan alamat
-terisi otomatis; pelanggan tinggal mengisi No. HP, nomor polisi, dan keluhan.
+**Foto KTP & Foto STNK (isi cepat, dilakukan pelanggan sendiri):** kalau Fitur AI aktif, form antrian menampilkan
+tombol **Foto KTP** dan **Foto STNK**. Admin tidak perlu memegang atau memfoto dokumen pelanggan.
+- KTP mengisi nama dan alamat.
+- STNK mengisi nomor polisi, merk, tipe, tahun, warna, no. rangka, dan no. mesin. Data ini ikut tersimpan
+  ke data kendaraan saat nomor antrian diambil, dan otomatis terisi di "Terima & buat WO".
+- Untuk mobil yang sudah terdaftar, data STNK hanya mengisi kolom yang masih kosong; data lama tidak ditimpa.
+- Kalau nomor polisi yang diketik berbeda dengan STNK, pelanggan diberi peringatan.
+- Nama dan alamat pemilik yang tertulis di STNK tidak dipakai (identitas diambil dari KTP / isian pelanggan).
+- Pelanggan tinggal mengisi No. HP dan keluhan.
 - **NIK tidak pernah disimpan.** AI diminta hanya menyalin nama dan alamat, dan server tetap membuang NIK
   (label maupun deretan angkanya) sebelum apa pun dikirim balik atau disimpan.
-- Foto KTP hanya diproses sesaat di memori, tidak disimpan ke disk dan tidak dicatat di log.
-- Dibatasi 5 kali per 10 menit per pengunjung dan 300 kali per hari, supaya tagihan AI aman.
+- Foto KTP dan STNK hanya diproses sesaat di memori, tidak disimpan ke disk dan tidak dicatat di log.
+- Dibatasi 8 foto per 10 menit per pengunjung dan 500 foto per hari, supaya tagihan AI aman.
 - Tanpa Fitur AI, tombolnya tidak muncul dan pelanggan mengisi manual seperti biasa.
 
 Data pelanggan tercatat otomatis, dengan **nomor polisi (unit) sebagai patokan**:

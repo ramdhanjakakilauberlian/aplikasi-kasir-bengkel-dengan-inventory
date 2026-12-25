@@ -30,7 +30,7 @@ KB.AntrianPage = () => {
       a.dibawaOrangLain ? "Dibawa oleh " + a.nama + (a.telp ? " (" + a.telp + ")" : "") : ""].filter(Boolean).join(". ");
     setWo({ a, awal: { nopol: a.nopol || "", keluhan,
       pel: p ? { nama: p.nama || "", telp: p.telp || "", alamat: p.alamat || "", npwp: p.npwp || "" } : { nama: a.nama || "", telp: a.telp || "", alamat: a.alamat || "", npwp: "" },
-      kend: { merk: a.mobil || "", tipe: "", tahun: "", warna: "", vin: "", noMesin: "" } } });
+      kend: (u => ({ merk: u.merk || a.mobil || "", tipe: u.tipe || "", tahun: u.tahun || "", warna: u.warna || "", vin: u.vin || "", noMesin: u.noMesin || "" }))(a.unit || {}) } });
   };
   const keData = a => KB.go("pelanggan", { tab: a.pelangganId && !a.kendaraanId ? "pelanggan" : "kendaraan", q: a.nopol });
   const waMsg = a => "Halo " + (a.nama || "") + ", nomor antrian " + a.kode + " (" + a.nopol + ") sudah dipanggil. Silakan menuju meja service advisor Bengkel Kilau Berlian.";
@@ -72,7 +72,7 @@ KB.AntrianPage = () => {
             ${(a.status === "menunggu" || a.status === "dipanggil") && html`<button class="btn sm" onClick=${async () => { if (await KB.confirm("Batalkan " + a.kode + "?", a.nopol + " · " + a.nama + ". Pelanggan akan melihat antriannya dibatalkan.", "Batalkan", true)) ubah(a, { status: "batal" }, "Batal antrian"); }}>Batal</button>`}
           </div>`}
         </div>
-        ${(a.keluhan || a.telp || a.alamat) && html`<div class="small" style="margin-top:8px">${a.telp && html`<span class="muted">HP </span><span class="mono">${a.telp}</span>`}${a.alamat && html`${a.telp ? " · " : ""}<span class="muted">Alamat: </span>${a.alamat}`}${a.keluhan && html`${a.telp || a.alamat ? " · " : ""}<span class="muted">Keluhan: </span>${a.keluhan}`}</div>`}
+        ${(a.keluhan || a.telp || a.alamat || a.unit) && html`<div class="small" style="margin-top:8px">${a.telp && html`<span class="muted">HP </span><span class="mono">${a.telp}</span>`}${a.alamat && html`${a.telp ? " · " : ""}<span class="muted">Alamat: </span>${a.alamat}`}${a.unit && html`<div style="margin-top:4px"><${KB.Chip} c="ok">STNK difoto pelanggan</${KB.Chip}> ${[a.unit.tahun, a.unit.warna, a.unit.vin && "Rangka " + a.unit.vin, a.unit.noMesin && "Mesin " + a.unit.noMesin].filter(Boolean).join(" · ")}</div>`}${a.keluhan && html`${a.telp || a.alamat ? " · " : ""}<span class="muted">Keluhan: </span>${a.keluhan}`}</div>`}
       </div>`) : html`<${KB.Empty}>${list.length ? "Tidak ada antrian di daftar ini." : "Belum ada pelanggan yang mengambil nomor hari ini. Tempel poster QR di ruang tunggu atau dekat pintu masuk."}</${KB.Empty}>`}
     </div>
     ${wo && html`<${KB.NewWO} mode="masuk" awal=${wo.awal} onClose=${() => setWo(null)}
