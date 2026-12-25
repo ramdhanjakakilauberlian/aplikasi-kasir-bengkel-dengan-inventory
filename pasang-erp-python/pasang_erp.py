@@ -182,7 +182,8 @@ erp_kb.init(WEB, data_dir(), {}, threading.Lock())
 if os.path.isfile(os.path.join(PAKET, "data", "erp-data.json")):
     print("  [OK] " + erp_kb.impor(os.path.join(PAKET, "data", "erp-data.json"), os.path.join(PAKET, "data", "foto")))
 else:
-    print("  [--] Tidak ada data/erp-data.json: ERP mulai kosong (data yang sudah ada tetap aman).")
+    n = erp_kb._db.execute("SELECT COUNT(*) FROM docs").fetchone()[0]
+    print("  [OK] Data ERP yang sudah ada tetap dipakai (%d dokumen)." % n if n else "  [--] ERP mulai kosong.")
 print("  [--] Data ERP disimpan di " + os.path.join(data_dir(), "erp.sqlite3"))
 
 print("""
