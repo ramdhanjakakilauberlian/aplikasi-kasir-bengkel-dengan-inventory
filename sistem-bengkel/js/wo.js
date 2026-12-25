@@ -205,7 +205,7 @@ KB.NewWO = ({ mode, onClose, awal, onSaved }) => {
   const [step, setStep] = useState(1);
   const [f, setF] = useState({ nopol: "", kendaraanId: "", pelangganId: "", pel: { nama: "", telp: "", alamat: "", npwp: "" }, kend: { merk: "", tipe: "", tahun: "", warna: "", vin: "", noMesin: "" },
     odometer: 0, bbm: "1/2", keluhan: "", bawaan: "", jenis: "pribadi", mitraId: "", noPolis: "", noKlaim: "", ownRisk: 0, sa: "", jadwal: KB.ymd(Date.now() + KB.DAY) + "T09:00", ...(awal || {}) });
-  const [aiBusy, setAiBusy] = useState(false); const [saving, setSaving] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false); const [saving, setSaving] = useState(false); const [stnk, setStnk] = useState(null);
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
   const setP = (k, v) => setF(x => ({ ...x, pel: { ...x.pel, [k]: v } }));
   const setK = (k, v) => setF(x => ({ ...x, kend: { ...x.kend, [k]: v } }));
@@ -213,7 +213,7 @@ KB.NewWO = ({ mode, onClose, awal, onSaved }) => {
   useEffect(() => {
     if (found && f.kendaraanId !== found.id) {
       const p = s.pelanggan.find(x => x.id === found.pelangganId) || {};
-      setF(x => ({ ...x, kendaraanId: found.id, pelangganId: p.id || "", kend: { merk: found.merk || "", tipe: found.tipe || "", tahun: found.tahun || "", warna: found.warna || "", vin: found.vin || "", noMesin: found.noMesin || "" },
+      setF(x => ({ ...x, kendaraanId: found.id, pelangganId: p.id || "", kend: { merk: found.merk || x.kend.merk, tipe: found.tipe || x.kend.tipe, tahun: found.tahun || x.kend.tahun, warna: found.warna || x.kend.warna, vin: found.vin || x.kend.vin, noMesin: found.noMesin || x.kend.noMesin },
         pel: { nama: p.nama || x.pel.nama, telp: p.telp || x.pel.telp, alamat: p.alamat || x.pel.alamat, npwp: p.npwp || x.pel.npwp } }));
     }
     if (!found && f.kendaraanId) setF(x => ({ ...x, kendaraanId: "", pelangganId: "" }));
@@ -224,10 +224,13 @@ KB.NewWO = ({ mode, onClose, awal, onSaved }) => {
     const file = e.target.files && e.target.files[0]; e.target.value = ""; if (!file) return;
     setAiBusy(true);
     try {
-      const r = await KB.ai.stnk(await KB.resizeImage(file, 1800, 0.88));
-      setF(x => ({ ...x, nopol: r.nopol || x.nopol, kend: { ...x.kend, merk: r.merk || x.kend.merk, tipe: r.tipe || x.kend.tipe, tahun: r.tahun || x.kend.tahun, warna: r.warna || x.kend.warna, vin: r.noRangka || x.kend.vin, noMesin: r.noMesin || x.kend.noMesin },
+      const r = await KB.ai.stnk(await KB.resizeImage(file, 2000, 0.9));
+      /* The plate already typed (or from the queue) stays unless empty: a misread plate must not switch to another customer's vehicle. */
+      setF(x => ({ ...x, nopol: x.nopol.trim() ? x.nopol : r.nopol || x.nopol, kend: { ...x.kend, merk: r.merk || x.kend.merk, tipe: r.tipe || x.kend.tipe, tahun: r.tahun || x.kend.tahun, warna: r.warna || x.kend.warna, vin: r.noRangka || x.kend.vin, noMesin: r.noMesin || x.kend.noMesin },
         pel: { ...x.pel, nama: x.pel.nama || r.namaPemilik, alamat: x.pel.alamat || r.alamat }, noPolis: r.noPolis || x.noPolis }));
-      KB.toast("Data dari foto sudah diisi. Periksa lagi sebelum lanjut.");
+      const beda = r.nopol && f.nopol.trim() && r.nopol.replace(/\s/g, "") !== f.nopol.toUpperCase().replace(/\s/g, "");
+      setStnk({ ...r, beda });
+      KB.toast([r.tahun, r.warna, r.noRangka].some(Boolean) ? "Data STNK sudah diisi. Periksa lagi sebelum lanjut." : "STNK kurang jelas terbaca. Foto ulang lebih dekat dan terang.");
     } catch (err) { KB.toast(KB.ai.errMsg(err)); } finally { setAiBusy(false); }
   };
   const ok1 = f.nopol.trim() && f.pel.nama.trim();
@@ -267,10 +270,12 @@ KB.NewWO = ({ mode, onClose, awal, onSaved }) => {
       ? "Booking dipakai saat pelanggan menelepon atau chat untuk janji datang. Cukup isi data mobil, pemilik, keluhan, dan jadwal. Odometer, bensin, dan foto diisi nanti saat mobil tiba (tombol “Kendaraan sudah datang”)."
       : "Kendaraan masuk dipakai saat mobil sudah ada di bengkel. Isi lengkap termasuk odometer dan barang bawaan, lalu langsung foto kondisi mobil."}</div>`}
     ${step === 1 ? html`
-      ${KB.ai.photos() && html`<div class="ai"><div class="t">✦ Bantuan AI</div><div class="row" style="align-items:center;justify-content:space-between">
-        <span class="small">Foto STNK atau kartu asuransi untuk mengisi data otomatis. Fotonya tidak disimpan.</span>
-        <button class="btn steel" disabled=${aiBusy} onClick=${() => stnkInp.current.click()}>${aiBusy ? "Membaca…" : "Foto STNK"}</button>
-        <input ref=${stnkInp} type="file" accept="image/*" hidden onChange=${readStnk}/></div></div>`}
+      <div class="ai"><div class="t">✦ Bantuan AI: foto STNK</div><div class="row" style="align-items:center;justify-content:space-between">
+        <span class="small">${KB.ai.photos() ? "Foto STNK untuk mengisi merk, tipe, tahun, warna, no. rangka, dan no. mesin otomatis. Fotonya tidak disimpan." : "Fitur AI belum aktif di server, jadi STNK belum bisa dibaca otomatis. Isi manual dulu, atau minta pemilik mengaktifkan AI (lihat BACA-DULU.md bagian Fitur AI)."}</span>
+        ${KB.ai.photos() && html`<button class="btn steel" disabled=${aiBusy} onClick=${() => stnkInp.current.click()}><${KB.Icon} n="cam"/> ${aiBusy ? "Membaca STNK…" : "Foto STNK"}</button>`}
+        <input ref=${stnkInp} type="file" accept="image/*" hidden onChange=${readStnk}/></div>
+        ${stnk && html`<div class="small" style="margin-top:8px">Terbaca: ${[["Tahun", stnk.tahun], ["Warna", stnk.warna], ["No. rangka", stnk.noRangka], ["No. mesin", stnk.noMesin]].map(([l, v]) => html`<span key=${l} style="margin-right:12px"><span class="muted">${l} </span><b class="mono">${v || "–"}</b></span>`)}</div>`}
+        ${stnk && stnk.beda && html`<div class="note warn" style="margin-top:8px">Nomor polisi di STNK terbaca <b>${stnk.nopol}</b>, berbeda dengan <b>${f.nopol}</b>. Pastikan STNK yang difoto milik mobil ini.</div>`}</div>
       <div class="g3">
         <${KB.F} l="Nomor polisi *"><input autoFocus value=${f.nopol} onChange=${e => set("nopol", e.target.value.toUpperCase())} placeholder="KT 1234 AB" class="mono"/></${KB.F}>
         <${KB.F} l="Merk"><input value=${f.kend.merk} onChange=${e => setK("merk", e.target.value)} placeholder="Toyota"/></${KB.F}>
@@ -278,6 +283,7 @@ KB.NewWO = ({ mode, onClose, awal, onSaved }) => {
         <${KB.F} l="Tahun"><input value=${f.kend.tahun} inputmode="numeric" onChange=${e => setK("tahun", e.target.value)}/></${KB.F}>
         <${KB.F} l="Warna"><input value=${f.kend.warna} onChange=${e => setK("warna", e.target.value)}/></${KB.F}>
         <${KB.F} l="No. rangka (VIN)"><input class="mono" value=${f.kend.vin} onChange=${e => setK("vin", e.target.value.toUpperCase())}/></${KB.F}>
+        <${KB.F} l="No. mesin"><input class="mono" value=${f.kend.noMesin} onChange=${e => setK("noMesin", e.target.value.toUpperCase())}/></${KB.F}>
       </div>
       ${found && html`<div class="note ok">Kendaraan ini sudah pernah datang (${riwayat.length} kali). Data pemilik diisi dari catatan sebelumnya.</div>`}
       <h3>Pemilik / pelanggan</h3>

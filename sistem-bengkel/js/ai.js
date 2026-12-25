@@ -64,11 +64,20 @@ Aturan: pakai harga dari katalog bila ada refId; untuk item di luar katalog paka
 /* 2. Read STNK / insurance card photo */
 AI.stnk = async blob => {
   const out = await KB.cap.sample.json(`Foto terlampir adalah STNK kendaraan Indonesia (atau kartu asuransi kendaraan). Salin datanya persis seperti tertulis.
+Petunjuk kolom STNK:
+- nopol: "Nomor Registrasi", contoh "B 1234 ABC" (pakai spasi).
+- merk: "Merk"; tipe: "Type"/"Tipe".
+- tahun: "Tahun Pembuatan" (4 angka). BUKAN "Tahun Registrasi".
+- warna: "Warna" kendaraan. BUKAN "Warna TNKB" (warna pelat, misalnya HITAM/PUTIH/KUNING).
+- noRangka: "No. Rangka/NIK/VIN" (biasanya 17 karakter). noMesin: "No. Mesin".
+- namaPemilik dan alamat: "Nama Pemilik" dan "Alamat".
 Jawab HANYA JSON: {"nopol":"","namaPemilik":"","alamat":"","merk":"","tipe":"","tahun":"","warna":"","noRangka":"","noMesin":"","berlakuSampai":"","asuransi":"","noPolis":""}
 Kosongkan field yang tidak terbaca. Jangan menebak.`, { images: [blob], modelTier: "default", cache: false });
   AI.log("Baca STNK/kartu asuransi", "", "foto dokumen (tidak disimpan)", out);
   const s = v => String(v || "").trim();
-  return { nopol: s(out.nopol).toUpperCase(), namaPemilik: s(out.namaPemilik), alamat: s(out.alamat), merk: s(out.merk), tipe: s(out.tipe), tahun: s(out.tahun), warna: s(out.warna), noRangka: s(out.noRangka).toUpperCase(), noMesin: s(out.noMesin).toUpperCase(), noPolis: s(out.noPolis), asuransi: s(out.asuransi) };
+  const tahun = (/(19|20)\d{2}/.exec(s(out.tahun)) || [""])[0];
+  const kode = v => s(v).toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return { nopol: s(out.nopol).toUpperCase().replace(/\s+/g, " "), namaPemilik: s(out.namaPemilik), alamat: s(out.alamat), merk: s(out.merk), tipe: s(out.tipe), tahun, warna: s(out.warna).toUpperCase(), noRangka: kode(out.noRangka), noMesin: kode(out.noMesin), noPolis: s(out.noPolis), asuransi: s(out.asuransi) };
 };
 
 /* 3. Management Q&A over aggregated data */

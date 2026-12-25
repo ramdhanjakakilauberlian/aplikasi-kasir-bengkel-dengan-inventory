@@ -85,7 +85,9 @@ Website kembali persis seperti semula. Data ERP tidak ikut dihapus.
 
 ## Fitur AI di ERP (opsional)
 
-Fitur AI dipakai untuk membaca foto dan menyusun estimasi. Cara mengaktifkannya:
+Fitur AI dipakai untuk membaca foto STNK di form **Kendaraan masuk** (merk, tipe, tahun, warna, no. rangka,
+no. mesin terisi otomatis) dan menyusun estimasi dari foto. Selama AI belum aktif, form menampilkan tulisan
+"Fitur AI belum aktif di server". Cara mengaktifkannya:
 
 1. Pasang pustakanya:
 
@@ -93,11 +95,14 @@ Fitur AI dipakai untuk membaca foto dan menyusun estimasi. Cara mengaktifkannya:
    pip install anthropic
    ```
 
-2. Isi kunci API dari console.anthropic.com (ketik sendiri, jangan dibagikan ke siapa pun):
+2. Buat kunci API di Claude Console (platform.claude.com, menu API keys), lalu simpan permanen di komputer ini.
+   Ketik sendiri, jangan dibagikan ke siapa pun:
 
    ```
-   $env:ANTHROPIC_API_KEY = "kunci-anda"
+   setx ANTHROPIC_API_KEY "kunci-anda"
    ```
+
+   Tutup PowerShell, lalu buka PowerShell baru (kunci baru terbaca di jendela baru).
 
 3. Jalankan lagi:
 
