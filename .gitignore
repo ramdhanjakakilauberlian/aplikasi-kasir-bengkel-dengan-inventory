@@ -1,0 +1,12 @@
+# hasil build (buat ulang dengan ./bangun.sh)
+erp-app/
+.build/
+node_modules/
+*.zip
+__pycache__/
+*.pyc
+# data pelanggan dan rahasia: jangan pernah disimpan di repo publik
+data/
+*.sqlite3
+.env
+.env.*

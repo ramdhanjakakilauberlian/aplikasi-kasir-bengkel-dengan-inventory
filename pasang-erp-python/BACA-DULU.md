@@ -1,0 +1,140 @@
+# Website + ERP Kilau Berlian: satu alamat, satu login
+
+Setelah dipasang:
+
+| Alamat | Isi |
+|---|---|
+| `kilauberlian.com` | Website untuk pengunjung (tidak berubah) |
+| `kilauberlian.com/admin` | Form login (akun admin website yang sudah ada) |
+| `kilauberlian.com/erp` | ERP bengkel, terbuka setelah login |
+
+Alurnya:
+1. Buka `/admin` lalu login.
+2. Kalau login benar, Abang langsung masuk ke ERP.
+3. Di ERP, tombol **Kelola Website** membuka editor website.
+4. Di editor, tombol **Kembali ke ERP** membawa Abang kembali ke ERP.
+5. Tombol **Keluar** di ERP (atau **Kunci** di editor) mengeluarkan Abang dari keduanya.
+
+Editor website tidak bisa dibuka langsung. Jalannya harus lewat ERP dulu.
+
+Data ERP yang lama (12 WO, 12 pelanggan, 246 jasa, jurnal, stok, dan 4 foto) ikut dipindahkan otomatis.
+
+---
+
+## Pasang di komputer (Windows)
+
+Buka **PowerShell**, lalu jalankan perintah di bawah satu per satu.
+
+**1. Hentikan dulu server website** yang sedang jalan: klik jendela PowerShell-nya, lalu tekan `Ctrl + C`.
+
+**2. Ekstrak paket ke folder Project AI.** Perintah ini menganggap file zip ada di folder Downloads:
+
+```
+Expand-Archive -Path "$HOME\Downloads\pasang-erp-python.zip" -DestinationPath "$HOME\Documents\Project AI" -Force
+```
+
+Hasilnya: `Documents\Project AI\pasang-erp-python\`, bersebelahan dengan folder `kilau-berlian-website`.
+
+**3. Masuk ke folder website:**
+
+```
+cd "$HOME\Documents\Project AI\kilau-berlian-website"
+```
+
+**4. Jalankan pemasang:**
+
+```
+python "..\pasang-erp-python\pasang_erp.py"
+```
+
+Semua baris harus diawali `[OK]`.
+
+**5. Jalankan lagi websitenya:**
+
+```
+python server.py
+```
+
+**6. Buka di browser:** http://localhost:8000/admin, lalu login dengan username dan password admin website yang biasa.
+
+> Pemasang aman dijalankan berulang kali. Data ERP yang sudah ada tidak akan pernah ditimpa.
+
+## Apa saja yang diubah
+
+- **Ditambahkan ke folder website:**
+  - `erp_kb.py` (server ERP)
+  - folder `erp-app` (aplikasi ERP)
+- **Diubah sedikit:**
+  - `server.py` (4 baris)
+  - `index.html` (alur login dan tombol "Kembali ke ERP")
+  - `nginx.conf`
+- **Salinan asli ketiga file itu** disimpan di `kilau-berlian-data\sebelum-erp\`.
+- **Data ERP** disimpan di `kilau-berlian-data\erp.sqlite3`, dan fotonya di `kilau-berlian-data\erp-foto\`.
+  - Folder `kilau-berlian-data` ini berada di luar folder website, jadi tidak bisa dibuka pengunjung.
+  - **Cadangkan folder ini secara rutin.**
+
+## Melepas lagi (kalau perlu)
+
+Dari folder website, jalankan:
+
+```
+python "..\pasang-erp-python\pasang_erp.py" --hapus
+```
+
+Website kembali persis seperti semula. Data ERP tidak ikut dihapus.
+
+## Fitur AI di ERP (opsional)
+
+Fitur AI dipakai untuk membaca foto dan menyusun estimasi. Cara mengaktifkannya:
+
+1. Pasang pustakanya:
+
+   ```
+   pip install anthropic
+   ```
+
+2. Isi kunci API dari console.anthropic.com (ketik sendiri, jangan dibagikan ke siapa pun):
+
+   ```
+   $env:ANTHROPIC_API_KEY = "kunci-anda"
+   ```
+
+3. Jalankan lagi:
+
+   ```
+   python server.py
+   ```
+
+Tanpa langkah ini ERP tetap berjalan normal. Hanya tombol AI-nya yang tidak aktif.
+
+## Di VPS (kilauberlian.com)
+
+Ikuti README website seperti biasa, lalu sesuaikan langkah-langkah ini:
+
+1. **Unggah folder website** yang sudah dipasang ERP. Ikutkan `erp_kb.py` dan `erp-app`.
+2. **Pindahkan data ERP:** salin `kilau-berlian-data\erp.sqlite3` dan folder `erp-foto` ke `/var/www/kilau-berlian-data/`. Setelah itu:
+
+   ```
+   sudo chown -R www-data:www-data /var/www/kilau-berlian-data
+   ```
+
+3. **Pasang nginx.** File `nginx.conf` sudah berisi aturan untuk `/erp` dan `/kelola-website`. Salin ulang file itu ke nginx seperti di README, lalu jalankan:
+
+   ```
+   sudo nginx -t && sudo systemctl reload nginx
+   ```
+
+4. **Jalankan ulang server:**
+
+   ```
+   sudo systemctl restart kilau-berlian
+   ```
+
+5. **Untuk AI (opsional):** pasang dengan `sudo pip3 install anthropic`. Lalu jalankan `sudo systemctl edit kilau-berlian` dan tambahkan:
+
+   ```
+   [Service]
+   Environment=ANTHROPIC_API_KEY=kunci-anda
+   ```
+
+6. **Wajib HTTPS (certbot)**, supaya password dan data bengkel terkirim terenkripsi.

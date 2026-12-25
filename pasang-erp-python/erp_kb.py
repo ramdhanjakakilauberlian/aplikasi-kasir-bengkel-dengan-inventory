@@ -1,0 +1,507 @@
+"""
+ERP Kilau Berlian di dalam website (dipanggil oleh server.py, hanya pustaka bawaan Python).
+
+    /erp              aplikasi ERP (login sama dengan admin website)
+    /erp/api          data ERP (SQLite di folder data rahasia: kilau-berlian-data/erp.sqlite3)
+    /erp/foto/<id>    foto kendaraan & tanda tangan
+    /kelola-website   tombol di ERP -> editor website (/#admin)
+
+Fitur AI (opsional): pip install anthropic, lalu isi variabel lingkungan ANTHROPIC_API_KEY.
+"""
+import json, os, re, secrets, sqlite3, sys, threading, time
+
+ROOT = DATA = APP = FOTO = DBFILE = None
+_sessions = None
+_slock = None
+_db = None
+_dblock = threading.Lock()
+
+KHUSUS_MANAJER = ("cfg", "jasa", "periode")
+MAX_API = 2 * 1024 * 1024
+MAX_FOTO = 10 * 1024 * 1024
+MAX_AI = 30 * 1024 * 1024
+MIME = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "png": "image/png", "jpg": "image/jpeg",
+        "webp": "image/webp", "svg": "image/svg+xml", "json": "application/json", "html": "text/html; charset=utf-8"}
+SEG_RE = re.compile(r"^[A-Za-z0-9_\-.]{1,120}$")
+FILE_RE = re.compile(r"^/erp/((?:js|img|vendor)/[A-Za-z0-9_\-.]+|kb-host\.js)$")
+FOTO_RE = re.compile(r"^/erp/foto/([a-f0-9]{16,64})$")
+
+
+class ErpError(Exception):
+    def __init__(self, msg, status=400):
+        super().__init__(msg)
+        self.status = status
+
+
+# ---------------------------------------------------------------- setup
+def init(root, data, sessions, lock):
+    """Called once by server.py."""
+    global ROOT, DATA, APP, FOTO, DBFILE, _sessions, _slock, _db
+    ROOT, DATA, _sessions, _slock = root, data, sessions, lock
+    APP = os.path.join(root, "erp-app")
+    FOTO = os.path.join(data, "erp-foto")
+    DBFILE = os.path.join(data, "erp.sqlite3")
+    os.makedirs(FOTO, exist_ok=True)
+    _db = sqlite3.connect(DBFILE, check_same_thread=False, isolation_level=None)
+    _db.execute("PRAGMA journal_mode=WAL")
+    _db.executescript("""
+        CREATE TABLE IF NOT EXISTS docs (path TEXT PRIMARY KEY, parent TEXT NOT NULL, doc_id TEXT NOT NULL,
+                                         data TEXT NOT NULL, rev INTEGER NOT NULL, updated REAL NOT NULL);
+        CREATE INDEX IF NOT EXISTS docs_parent ON docs(parent);
+        CREATE TABLE IF NOT EXISTS leases (path TEXT PRIMARY KEY, holder TEXT NOT NULL, until_ms INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL);
+        INSERT OR IGNORE INTO meta (k, v) VALUES ('rev', 0);
+    """)
+
+
+def ai_aktif():
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return False
+    try:
+        import anthropic  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+# ---------------------------------------------------------------- document store
+def cek_path(path, dokumen):
+    seg = path.split("/") if isinstance(path, str) else []
+    ok = 0 < len(path or "") <= 250 and 0 < len(seg) <= 8 and all(SEG_RE.match(s) and s not in (".", "..") for s in seg)
+    if not ok or (len(seg) % 2 == 0) != dokumen:  # document: even number of segments
+        raise ErpError("Alamat data tidak sah: %s" % path)
+    return seg
+
+
+def boleh_tulis(path, manajer):
+    if not manajer and path.split("/")[0] in KHUSUS_MANAJER:
+        raise ErpError("Hanya manajer yang boleh mengubah data ini.", 403)
+
+
+def rev():
+    return _db.execute("SELECT v FROM meta WHERE k='rev'").fetchone()[0]
+
+
+def _naik_rev():
+    _db.execute("UPDATE meta SET v = v + 1 WHERE k='rev'")
+    return rev()
+
+
+def _enc(d):
+    if not isinstance(d, dict):
+        raise ErpError("Isi dokumen harus berupa objek.")
+    return json.dumps(d, ensure_ascii=False, separators=(",", ":"))
+
+
+def op_get(path):
+    cek_path(path, True)
+    r = _db.execute("SELECT data FROM docs WHERE path=?", (path,)).fetchone()
+    return {"exists": True, "data": json.loads(r[0])} if r else {"exists": False}
+
+
+def op_set(path, data, manajer):
+    seg = cek_path(path, True)
+    boleh_tulis(path, manajer)
+    js = _enc(data)
+    _db.execute("BEGIN IMMEDIATE")
+    try:
+        r = _naik_rev()
+        _db.execute("INSERT INTO docs (path, parent, doc_id, data, rev, updated) VALUES (?,?,?,?,?,?) "
+                    "ON CONFLICT(path) DO UPDATE SET data=excluded.data, rev=excluded.rev, updated=excluded.updated",
+                    (path, "/".join(seg[:-1]), seg[-1], js, r, time.time()))
+        _db.execute("DELETE FROM leases WHERE path=?", (path,))  # writing ends the numbering lease
+        _db.execute("COMMIT")
+    except Exception:
+        _db.execute("ROLLBACK")
+        raise
+    return {"ok": True}
+
+
+def op_update(path, data, manajer):
+    cek_path(path, True)
+    boleh_tulis(path, manajer)
+    if not isinstance(data, dict):
+        raise ErpError("Isi perubahan harus berupa objek.")
+    _db.execute("BEGIN IMMEDIATE")
+    try:
+        r = _db.execute("SELECT data FROM docs WHERE path=?", (path,)).fetchone()
+        if not r:
+            raise ErpError("Data tidak ditemukan: %s" % path, 404)
+        d = json.loads(r[0])
+        d.update(data)  # shallow merge of top-level fields
+        _db.execute("UPDATE docs SET data=?, rev=?, updated=? WHERE path=?", (_enc(d), _naik_rev(), time.time(), path))
+        _db.execute("COMMIT")
+    except Exception:
+        _db.execute("ROLLBACK")
+        raise
+    return {"ok": True}
+
+
+def op_delete(path, manajer):
+    cek_path(path, True)
+    boleh_tulis(path, manajer)
+    _db.execute("BEGIN IMMEDIATE")
+    try:
+        if _db.execute("DELETE FROM docs WHERE path=?", (path,)).rowcount:
+            _naik_rev()
+        _db.execute("COMMIT")
+    except Exception:
+        _db.execute("ROLLBACK")
+        raise
+    return {"ok": True}
+
+
+def op_acquire(path, holder, ttl):
+    """Short lease so two devices never take the same WO/invoice number."""
+    cek_path(path, True)
+    holder = str(holder)[:120]
+    ttl = max(1000, min(int(ttl or 5000), 60000))
+    now = int(time.time() * 1000)
+    _db.execute("BEGIN IMMEDIATE")
+    try:
+        r = _db.execute("SELECT holder, until_ms FROM leases WHERE path=?", (path,)).fetchone()
+        if r and r[0] != holder and r[1] > now:
+            _db.execute("COMMIT")
+            return {"acquired": False}
+        _db.execute("INSERT INTO leases (path, holder, until_ms) VALUES (?,?,?) "
+                    "ON CONFLICT(path) DO UPDATE SET holder=excluded.holder, until_ms=excluded.until_ms", (path, holder, now + ttl))
+        _db.execute("COMMIT")
+        return {"acquired": True}
+    except Exception:
+        _db.execute("ROLLBACK")
+        raise
+
+
+def _banding(a, b):
+    num = (int, float)
+    if isinstance(a, num) and isinstance(b, num) and not isinstance(a, bool) and not isinstance(b, bool):
+        return (a > b) - (a < b)
+    a = a if isinstance(a, str) else json.dumps(a)
+    b = b if isinstance(b, str) else json.dumps(b)
+    return (a > b) - (a < b)
+
+
+def _sama(x, v):
+    if isinstance(x, bool) or isinstance(v, bool):
+        return x is v or (x == v and type(x) is type(v))
+    return x == v
+
+
+def _cocok(d, where):
+    for w in where:
+        if not isinstance(w, list) or len(w) < 3:
+            raise ErpError("Filter tidak sah.")
+        f, op, v = w[0], w[1], w[2]
+        x = d.get(f)
+        if op == "==":
+            ok = _sama(x, v)
+        elif op == "!=":
+            ok = not _sama(x, v)
+        elif op in ("<", "<=", ">", ">="):
+            if x is None:
+                ok = False
+            else:
+                c = _banding(x, v)
+                ok = {"<": c < 0, "<=": c <= 0, ">": c > 0, ">=": c >= 0}[op]
+        elif op == "in":
+            ok = isinstance(v, list) and any(_sama(x, y) for y in v)
+        elif op == "not-in":
+            ok = isinstance(v, list) and not any(_sama(x, y) for y in v)
+        elif op == "array-contains":
+            ok = isinstance(x, list) and any(_sama(y, v) for y in x)
+        else:
+            raise ErpError("Operator filter tidak dikenal: %s" % op)
+        if not ok:
+            return False
+    return True
+
+
+def op_query(col, where=None, order=None, limit=None):
+    cek_path(col, False)
+    where = where or []
+    docs = []
+    for doc_id, data in _db.execute("SELECT doc_id, data FROM docs WHERE parent=? ORDER BY rowid", (col,)):
+        d = json.loads(data)
+        if _cocok(d, where):
+            docs.append({"id": doc_id, "data": d})
+    if isinstance(order, list) and order and isinstance(order[0], str):
+        f, desc = order[0], (len(order) > 1 and str(order[1]).lower() == "desc")
+        docs = [x for x in docs if x["data"].get(f) is not None]
+        import functools
+        docs.sort(key=functools.cmp_to_key(lambda a, b: _banding(a["data"][f], b["data"][f])), reverse=desc)
+    n = max(1, min(int(limit or 1000), 5000))
+    return {"docs": docs[:n]}
+
+
+def jalankan(op, manajer):
+    p = op.get("path", "")
+    kind = op.get("op")
+    if kind == "get":
+        return op_get(p)
+    if kind == "set":
+        return op_set(p, op.get("data"), manajer)
+    if kind == "update":
+        return op_update(p, op.get("data"), manajer)
+    if kind == "delete":
+        return op_delete(p, manajer)
+    if kind == "query":
+        return op_query(p, op.get("where"), op.get("order"), op.get("limit"))
+    if kind == "acquire":
+        return op_acquire(p, op.get("holder", ""), op.get("ttl", 5000))
+    if kind == "rev":
+        return {"rev": rev()}
+    raise ErpError("Operasi tidak dikenal.")
+
+
+def impor(path_json, foto_dir=None, timpa=False):
+    """Import exported ERP data once; never overwrites an ERP that already has data."""
+    with _dblock:
+        ada = _db.execute("SELECT COUNT(*) FROM docs").fetchone()[0]
+        if ada and not timpa:
+            return "Database ERP sudah berisi %d dokumen; impor dilewati supaya data yang ada tidak tertimpa." % ada
+        with open(path_json, encoding="utf-8") as f:
+            docs = json.load(f)
+        for p, d in docs.items():
+            op_set(p, d, True)
+    n_foto = 0
+    if foto_dir and os.path.isdir(foto_dir):
+        for name in os.listdir(foto_dir):
+            fid = os.path.splitext(name)[0]
+            if re.fullmatch(r"[a-f0-9]{16,64}", fid):
+                with open(os.path.join(foto_dir, name), "rb") as src, open(os.path.join(FOTO, fid), "wb") as dst:
+                    dst.write(src.read())
+                n_foto += 1
+    return "%d dokumen ERP dan %d foto diimpor." % (len(docs), n_foto)
+
+
+# ---------------------------------------------------------------- AI (optional)
+def tanya_ai(prompt, images):
+    if not ai_aktif():
+        raise ErpError("Fitur AI belum diaktifkan di server.", 503)
+    import anthropic
+    content = []
+    for im in (images or [])[:5]:
+        mime = im.get("type") if im.get("type") in ("image/jpeg", "image/png", "image/webp", "image/gif") else "image/jpeg"
+        content.append({"type": "image", "source": {"type": "base64", "media_type": mime, "data": str(im.get("data", ""))}})
+    content.append({"type": "text", "text": str(prompt)})
+    client = anthropic.Anthropic()
+    try:
+        msg = _panggil(client, content)
+    except anthropic.AuthenticationError:
+        raise ErpError("Kunci ANTHROPIC_API_KEY ditolak. Periksa lagi kuncinya di server.", 502)
+    if msg.stop_reason == "refusal":
+        raise ErpError("AI menolak permintaan ini. Coba ubah pertanyaan atau fotonya.", 422)
+    return "".join(b.text for b in msg.content if b.type == "text")
+
+
+def _panggil(client, content):
+    return client.beta.messages.create(
+        model=os.environ.get("ERP_AI_MODEL", "claude-opus-5-6"),
+        max_tokens=16000,
+        messages=[{"role": "user", "content": content}],
+        output_config={"effort": "medium"},
+        betas=["server-side-fallback-2026-07-01"],
+        fallbacks="default",
+    )
+
+
+def ambil_json(text):
+    a, b = text.find("{"), text.rfind("}")
+    try:
+        d = json.loads(text[a:b + 1]) if a >= 0 and b > a else None
+    except ValueError:
+        d = None
+    if not isinstance(d, dict):
+        raise ErpError("Jawaban AI tidak terbaca. Coba lagi.", 502)
+    return d
+
+
+# ---------------------------------------------------------------- sessions
+def sesi(h):
+    """The website's admin session (same login as the website editor), or None."""
+    if not h.user():
+        return None
+    with _slock:
+        return _sessions.get(h.sid())
+
+
+def web(h):
+    """True while the website editor may open (set by the ERP's Kelola Website button)."""
+    s = sesi(h)
+    return bool(s and s.get("web"))
+
+
+def set_web(h, on):
+    with _slock:
+        s = _sessions.get(h.sid())
+        if s is not None:
+            s["web"] = bool(on)
+
+
+def ke(h, url):
+    h.send_response(302)
+    h.send_header("Location", url)
+    h.send_header("Cache-Control", "no-store")
+    h.send_header("Content-Length", "0")
+    h.end_headers()
+
+
+def kirim(h, code, body, ctype, extra=None):
+    h.send_response(code)
+    h.send_header("Content-Type", ctype)
+    h.send_header("Content-Length", str(len(body)))
+    for k, v in (extra or {}).items():
+        h.send_header(k, v)
+    h.end_headers()
+    h.wfile.write(body)
+
+
+def asal_sama(h):
+    """Requests from the ERP page itself: same host in Origin/Referer (cookie is SameSite=Strict too)."""
+    origin = h.headers.get("Origin") or h.headers.get("Referer") or ""
+    host = h.headers.get("Host", "")
+    return not origin or re.match(r"^https?://" + re.escape(host) + r"(/|$)", origin) is not None
+
+
+# ---------------------------------------------------------------- HTTP: GET
+def handle_get(h, path):
+    """Return True when the request was answered here."""
+    if path == "/kelola-website":
+        s = sesi(h)
+        if not s:
+            ke(h, "/#admin")
+        else:
+            set_web(h, True)          # the editor opens only after this button
+            ke(h, "/#admin")
+        return True
+    if path.startswith("/erp-app"):
+        h.send_error(404)             # served only through /erp/..., behind the login
+        return True
+    if path in ("/erp", "/erp/"):
+        if not sesi(h):
+            ke(h, "/#admin")
+            return True
+        set_web(h, False)             # entering the ERP closes the editor pass
+        halaman(h)
+        return True
+    m = FOTO_RE.match(path)
+    if m:
+        if not sesi(h):
+            kirim(h, 401, b"", "text/plain")
+            return True
+        f = os.path.join(FOTO, m.group(1))
+        if not os.path.isfile(f):
+            h.send_error(404)
+            return True
+        with open(f, "rb") as fh:
+            b = fh.read()
+        ct = "image/png" if b[:8] == b"\x89PNG\r\n\x1a\n" else "image/webp" if b[:4] == b"RIFF" and b[8:12] == b"WEBP" else "image/jpeg"
+        kirim(h, 200, b, ct, {"Cache-Control": "private, max-age=31536000, immutable"})
+        return True
+    m = FILE_RE.match(path)
+    if m:
+        if not sesi(h):
+            kirim(h, 401, b"", "text/plain")
+            return True
+        f = os.path.realpath(os.path.join(APP, m.group(1)))
+        ext = f.rsplit(".", 1)[-1].lower()
+        if not f.startswith(os.path.realpath(APP) + os.sep) or not os.path.isfile(f) or ext not in MIME:
+            h.send_error(404)
+            return True
+        with open(f, "rb") as fh:
+            kirim(h, 200, fh.read(), MIME[ext], {"Cache-Control": "no-cache"})
+        return True
+    if path.startswith("/erp/"):
+        h.send_error(404)
+        return True
+    return False
+
+
+def halaman(h):
+    try:
+        with open(os.path.join(APP, "index.html"), encoding="utf-8") as f:
+            html = f.read()
+    except OSError:
+        return kirim(h, 500, "Folder erp-app belum terpasang.".encode(), "text/plain; charset=utf-8")
+    u = h.user()
+    host = {"api": "/erp/api", "blob": "/erp/foto/", "kelolaWeb": "/kelola-website", "keluar": "/erp/keluar",
+            "csrf": "", "raw": True, "me": {"id": "u_" + u, "name": u}, "manajer": True, "ai": ai_aktif()}
+    js = json.dumps(host).replace("<", "\\u003c")
+    head = ('<!DOCTYPE html>\n<html lang="id">\n<head>\n<meta charset="utf-8">\n'
+            '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n<base href="/erp/">\n')
+    html = html.replace('<script src="js/core.js"></script>',
+                        '<script>window.KB_HOST = %s;</script>\n<script src="kb-host.js"></script>\n<script src="js/core.js"></script>' % js, 1)
+    kirim(h, 200, (head + html).encode("utf-8"), "text/html; charset=utf-8",
+          {"Cache-Control": "no-store", "X-Frame-Options": "SAMEORIGIN"})
+
+
+# ---------------------------------------------------------------- HTTP: POST
+def handle_post(h, path):
+    if path == "/erp/keluar":
+        if not asal_sama(h):
+            h.json_out(403, {"error": "Permintaan ditolak."})
+            return True
+        with _slock:
+            _sessions.pop(h.sid(), None)
+        h.send_response(302)
+        h.send_header("Location", "/#admin")
+        h.send_header("Set-Cookie", h.cookie("", clear=True))
+        h.send_header("Content-Length", "0")
+        h.end_headers()
+        return True
+    if not path.startswith("/erp/api"):
+        return False
+    if not h.same_origin():
+        h.json_out(403, {"error": "Permintaan ditolak."})
+        return True
+    if not sesi(h):
+        h.json_out(401, {"error": "Sesi login berakhir. Silakan login lagi."})
+        return True
+    try:
+        if path == "/erp/api":
+            body = json.loads(h.read_body(MAX_API) or b"{}")
+            ops = body.get("ops")
+            if not isinstance(ops, list) or len(ops) > 200:
+                raise ErpError("Permintaan tidak sah.")
+            out = []
+            with _dblock:
+                for op in ops:
+                    try:
+                        out.append(jalankan(op if isinstance(op, dict) else {}, True))
+                    except ErpError as e:
+                        out.append({"error": str(e), "status": e.status})
+                    except Exception as e:
+                        sys.stderr.write("ERP ERROR %r\n" % (e,))
+                        out.append({"error": "Gagal memproses data di server.", "status": 500})
+                r = rev()
+            h.json_out(200, {"rev": r, "r": out})
+        elif path == "/erp/api/profil":
+            body = json.loads(h.read_body(64 * 1024) or b"{}")
+            u = h.user()
+            h.json_out(200, {i: {"name": i[2:]} for i in body.get("ids", []) if isinstance(i, str) and i == "u_" + u})
+        elif path == "/erp/api/foto":
+            raw = h.read_body(MAX_FOTO)
+            if not (raw[:3] == b"\xff\xd8\xff" or raw[:8] == b"\x89PNG\r\n\x1a\n" or (raw[:4] == b"RIFF" and raw[8:12] == b"WEBP")):
+                raise ErpError("Format foto harus JPG, PNG, atau WebP.")
+            fid = secrets.token_hex(16)
+            with open(os.path.join(FOTO, fid), "wb") as f:
+                f.write(raw)
+            h.json_out(200, {"id": fid, "url": "/erp/foto/" + fid})
+        elif path == "/erp/api/ai":
+            body = json.loads(h.read_body(MAX_AI) or b"{}")
+            text = tanya_ai(body.get("prompt", ""), body.get("images") or [])
+            h.json_out(200, {"json": ambil_json(text)} if body.get("json") else {"text": text})
+        else:
+            h.json_out(404, {"error": "Tidak ditemukan."})
+    except ErpError as e:
+        h.json_out(e.status, {"error": str(e)})
+    except ValueError:
+        h.json_out(400, {"error": "Data tidak valid."})
+    except Exception as e:
+        if type(e).__name__ == "Bad":  # server.py's own validation error (e.g. body too large)
+            h.json_out(400, {"error": str(e)})
+            return True
+        sys.stderr.write("ERP ERROR %s: %r\n" % (path, e))
+        msg = "Layanan AI sedang tidak bisa dihubungi. Coba lagi nanti." if path.endswith("/ai") else "Terjadi kesalahan di server."
+        h.json_out(502 if path.endswith("/ai") else 500, {"error": msg})
+    return True
