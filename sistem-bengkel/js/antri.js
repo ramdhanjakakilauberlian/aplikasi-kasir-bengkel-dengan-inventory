@@ -27,10 +27,21 @@ KB.AntrianPage = () => {
   const bukaWO = a => {
     const p = s.pelanggan.find(x => x.id === a.pelangganId);
     const keluhan = [[a.layanan && a.layanan !== "Lainnya" ? a.layanan : "", a.keluhan || ""].filter(Boolean).join(": "),
-      a.dibawaOrangLain ? "Dibawa oleh " + a.nama + (a.telp ? " (" + a.telp + ")" : "") : ""].filter(Boolean).join(". ");
+      a.dibawaOrangLain ? "Dibawa oleh " + a.nama + (a.telp ? " (" + a.telp + ")" : "") : "",
+      a.estimasi ? "Estimasi mandiri pelanggan " + KB.rp(a.estimasi.min) + " – " + KB.rp(a.estimasi.max) + (a.estimasi.temuan && a.estimasi.temuan.length ? " (" + a.estimasi.temuan.map(t => [t.panel, t.kerusakan].filter(Boolean).join(" ")).join(", ") + ")" : "") : ""].filter(Boolean).join(". ");
     setWo({ a, awal: { nopol: a.nopol || "", keluhan,
       pel: p ? { nama: p.nama || "", telp: p.telp || "", alamat: p.alamat || "", npwp: p.npwp || "" } : { nama: a.nama || "", telp: a.telp || "", alamat: a.alamat || "", npwp: "" },
       kend: (u => ({ merk: u.merk || a.mobil || "", tipe: u.tipe || "", tahun: u.tahun || "", warna: u.warna || "", vin: u.vin || "", noMesin: u.noMesin || "" }))(a.unit || {}) } });
+  };
+  const fotoKeWO = async (a, id) => {
+    const ids = ((a.estimasi || {}).foto || []);
+    if (!ids.length) return;
+    try {
+      const snap = await KB.db().doc("wo/" + id).get(); const cur = (snap.data && snap.data()) || {};
+      const foto = { masuk: [], proses: [], selesai: [], ...(cur.foto || {}) };
+      foto.masuk = [...ids.map(f => ({ id: f, t: a.estimasi.t || Date.now(), uid: "pelanggan" })), ...(foto.masuk || [])];
+      await KB.db().doc("wo/" + id).update({ foto });
+    } catch (e) { console.warn("foto estimasi", e); }
   };
   const keData = a => KB.go("pelanggan", { tab: a.pelangganId && !a.kendaraanId ? "pelanggan" : "kendaraan", q: a.nopol });
   const waMsg = a => "Halo " + (a.nama || "") + ", nomor antrian " + a.kode + " (" + a.nopol + ") sudah dipanggil. Silakan menuju meja service advisor Bengkel Kilau Berlian.";
@@ -72,11 +83,14 @@ KB.AntrianPage = () => {
             ${(a.status === "menunggu" || a.status === "dipanggil") && html`<button class="btn sm" onClick=${async () => { if (await KB.confirm("Batalkan " + a.kode + "?", a.nopol + " · " + a.nama + ". Pelanggan akan melihat antriannya dibatalkan.", "Batalkan", true)) ubah(a, { status: "batal" }, "Batal antrian"); }}>Batal</button>`}
           </div>`}
         </div>
-        ${(a.keluhan || a.telp || a.alamat || a.unit) && html`<div class="small" style="margin-top:8px">${a.telp && html`<span class="muted">HP </span><span class="mono">${a.telp}</span>`}${a.alamat && html`${a.telp ? " · " : ""}<span class="muted">Alamat: </span>${a.alamat}`}${a.unit && html`<div style="margin-top:4px"><${KB.Chip} c="ok">STNK difoto pelanggan</${KB.Chip}> ${[a.unit.tahun, a.unit.warna, a.unit.vin && "Rangka " + a.unit.vin, a.unit.noMesin && "Mesin " + a.unit.noMesin].filter(Boolean).join(" · ")}</div>`}${a.keluhan && html`${a.telp || a.alamat ? " · " : ""}<span class="muted">Keluhan: </span>${a.keluhan}`}</div>`}
+        ${(a.keluhan || a.telp || a.alamat || a.unit || a.estimasi || a.tanpaStnk) && html`<div class="small" style="margin-top:8px">${a.telp && html`<span class="muted">HP </span><span class="mono">${a.telp}</span>`}${a.alamat && html`${a.telp ? " · " : ""}<span class="muted">Alamat: </span>${a.alamat}`}${a.unit && html`<div style="margin-top:4px"><${KB.Chip} c="ok">STNK difoto pelanggan</${KB.Chip}> ${[a.unit.tahun, a.unit.warna, a.unit.vin && "Rangka " + a.unit.vin, a.unit.noMesin && "Mesin " + a.unit.noMesin].filter(Boolean).join(" · ")}</div>`}${a.tanpaStnk && html`<div style="margin-top:4px"><${KB.Chip} c="warn">Mobil baru, STNK belum difoto</${KB.Chip}> minta STNK saat dipanggil</div>`}${a.kenalKtp && html`<div style="margin-top:4px"><${KB.Chip} c="steel">Dikenali dari KTP</${KB.Chip}></div>`}${a.estimasi && html`<div class="est-mandiri" style="margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:10px">
+              <div><${KB.Chip} c="warn">Estimasi mandiri</${KB.Chip}> <b>${KB.rp(a.estimasi.min)} – ${KB.rp(a.estimasi.max)}</b> <span class="muted">(${(a.estimasi.item || []).length} item, perkiraan AI dari foto pelanggan)</span></div>
+              ${(a.estimasi.temuan || []).length > 0 && html`<div style="margin-top:4px">${a.estimasi.temuan.map(t => [t.panel, t.kerusakan, t.tingkat].filter(Boolean).join(" · ")).join("; ")}</div>`}
+              <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${(a.estimasi.foto || []).map(f => html`<a key=${f} href=${"/erp/foto/" + f} target="_blank" rel="noopener"><img src=${"/erp/foto/" + f} alt="Foto kerusakan dari pelanggan" style="width:64px;height:64px;object-fit:cover;border-radius:8px;display:block"/></a>`)}</div></div>`}${a.keluhan && html`${a.telp || a.alamat ? " · " : ""}<span class="muted">Keluhan: </span>${a.keluhan}`}</div>`}
       </div>`) : html`<${KB.Empty}>${list.length ? "Tidak ada antrian di daftar ini." : "Belum ada pelanggan yang mengambil nomor hari ini. Tempel poster QR di ruang tunggu atau dekat pintu masuk."}</${KB.Empty}>`}
     </div>
     ${wo && html`<${KB.NewWO} mode="masuk" awal=${wo.awal} onClose=${() => setWo(null)}
-      onSaved=${(id, no) => ubah(wo.a, { status: "dilayani", woId: id, woNo: no, tLayani: Date.now() }, "Antrian jadi WO")}/>`}
+      onSaved=${(id, no) => { ubah(wo.a, { status: "dilayani", woId: id, woNo: no, tLayani: Date.now() }, "Antrian jadi WO"); fotoKeWO(wo.a, id); }}/>`}
   </div>`;
 };
 })();

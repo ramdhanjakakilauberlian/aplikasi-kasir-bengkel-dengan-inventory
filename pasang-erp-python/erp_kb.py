@@ -33,6 +33,10 @@ _antri_ip = {}        # ip -> [waktu ambil antrian], batas wajar per HP/jaringan
 _antri_lock = threading.Lock()
 _ktp_ip = {}          # ip -> [waktu baca KTP]
 _ktp_hari = {"tgl": "", "n": 0}
+_kenal = {}           # token -> (pelangganId, kadaluarsa): a returning customer recognised from their KTP
+_est = {}             # token -> (data estimasi, kadaluarsa): a self-estimate waiting to be attached to a ticket
+_est_ip = {}
+_est_hari = {"tgl": "", "n": 0}
 NIK_RE = re.compile(r"(?:\bNIK\b\s*[:.]?\s*)?\d[\d\s.\-]{11,}\d|\bNIK\b\s*[:.]?", re.I)   # NIK (label and 12+ digits) never leaves this server
 
 
@@ -390,7 +394,8 @@ def handle_get(h, path):
     if path == "/antri/status":
         return antri_status(h)
     if path == "/antri/fitur":
-        h.json_out(200, {"ktp": ai_aktif(), "stnk": ai_aktif()})
+        a = ai_aktif()
+        h.json_out(200, {"ktp": a, "stnk": a, "estimasi": a})
         return True
     if path.startswith("/erp-app"):
         h.send_error(404)             # served only through /erp/..., behind the login
@@ -473,6 +478,8 @@ def handle_post(h, path):
         return antri_foto(h, "ktp")
     if path == "/antri/stnk":
         return antri_foto(h, "stnk")
+    if path == "/antri/estimasi":
+        return antri_estimasi(h)
     if not path.startswith("/erp/api"):
         return False
     if not h.same_origin():
@@ -621,6 +628,18 @@ def antri_ambil(h):
     mobil, keluhan, alamat = _teks(body.get("mobil"), 60), _teks(body.get("keluhan"), 500), _teks(body.get("alamat"), 160)
     layanan = body.get("layanan") if body.get("layanan") in LAYANAN else "Lainnya"
     unit = _unit(body.get("unit"))      # from the customer's STNK photo, if they took one
+    tanpa_stnk = bool(body.get("tanpaStnk"))
+    kenal = None
+    with _antri_lock:
+        v = _kenal.get(str(body.get("kenal") or ""))
+        if v and v[1] > time.time():
+            kenal = v[0]
+    if kenal and len(re.sub(r"\D", "", telp)) < 9:
+        # Returning customer recognised from their KTP left the phone blank: use the registered number.
+        with _dblock:
+            r = _db.execute("SELECT data FROM docs WHERE path=?", ("pelanggan/" + kenal,)).fetchone()
+        if r:
+            telp = re.sub(r"[^\d+]", "", str(json.loads(r[0]).get("telp") or ""))[:16]
     if len(nama) < 2:
         return _tolak(h, "Isi nama Anda.")
     if len(re.sub(r"\D", "", telp)) < 9:
@@ -645,6 +664,11 @@ def antri_ambil(h):
         _antri_ip[ip] = jejak
 
     hari = _hari()
+    est = None
+    with _antri_lock:
+        v = _est.get(str(body.get("estimasi") or ""))
+        if v and v[1] > now:
+            est = v[0]
     with _dblock:
         r = _db.execute("SELECT data FROM docs WHERE path='cfg/toko'").fetchone()
         if r and json.loads(r[0]).get("antrianTutup"):
@@ -656,6 +680,13 @@ def antri_ambil(h):
                 out = _tiket_publik(x, _didepan(x) if x.get("status") == "menunggu" else 0)
                 out.update({"id": doc_id, "lama": True})
                 h.json_out(200, out)
+                return True
+        # The plate is the key: a vehicle not yet in our data needs its STNK photographed (when photo reading is on).
+        if ai_aktif() and not any(unit.values()) and not tanpa_stnk:
+            k = nopol.replace(" ", "")
+            if not any(str(json.loads(d).get("nopol") or "").upper().replace(" ", "") == k
+                       for (d,) in _db.execute("SELECT data FROM docs WHERE parent='kendaraan'")):
+                h.json_out(400, {"error": "Mobil ini belum terdaftar di bengkel kami. Foto STNK dulu supaya data mobil tercatat.", "perluStnk": True})
                 return True
         if _db.execute("SELECT COUNT(*) FROM docs WHERE parent='antrian' AND data LIKE ?", ('%"tgl":"' + hari + '"%',)).fetchone()[0] >= 500:
             return _tolak(h, "Antrian hari ini sudah penuh. Silakan ke meja service advisor.", 429)
@@ -669,7 +700,13 @@ def antri_ambil(h):
                  "mobil": mobil, "alamat": alamat, "layanan": layanan, "keluhan": keluhan, "status": "menunggu", "sumber": "qr"}
             if any(unit.values()):
                 d["unit"] = unit
-            tulis = [(seq, {"n": n})] + _cocokkan_pelanggan(d, now) + [("antrian/" + tid, d)]
+            elif tanpa_stnk:
+                d["tanpaStnk"] = True
+            if est:
+                d["estimasi"] = est
+            if kenal:
+                d["kenalKtp"] = True
+            tulis = [(seq, {"n": n})] + _cocokkan_pelanggan(d, now, kenal) + [("antrian/" + tid, d)]
             rv = _naik_rev()
             for path, data in tulis:
                 seg = path.split("/")
@@ -691,9 +728,10 @@ def _hp(v):
     return "0" + v[2:] if v.startswith("62") else v
 
 
-def _cocokkan_pelanggan(d, now):
+def _cocokkan_pelanggan(d, now, kenal=None):
     """The vehicle (plate number) is the key: a known plate means a known customer, whoever brings it.
-    Fills d with pelangganId/kendaraanId and returns the documents to write (none for a known vehicle)."""
+    Fills d with pelangganId/kendaraanId and returns the documents to write (none for a known vehicle).
+    kenal: id of the customer recognised from the KTP photo, if any."""
     kunci = d["nopol"].replace(" ", "")
     kend = pel = None
     for doc_id, data in _db.execute("SELECT doc_id, data FROM docs WHERE parent='kendaraan'"):
@@ -717,12 +755,18 @@ def _cocokkan_pelanggan(d, now):
             out.append(("kendaraan/" + kend[0], kend[1]))
     if kend and pel:
         d.update({"kendaraanId": kend[0], "pelangganId": pel[0], "pelLama": True, "pemilik": pel[1].get("nama", "")})
-        sama = _hp(pel[1].get("telp")) == _hp(d["telp"])
+        # Same person: same phone, or the owner recognised from their own KTP (they may have changed number).
+        sama = _hp(pel[1].get("telp")) == _hp(d["telp"]) or kenal == pel[0]
         if not sama:
             d["dibawaOrangLain"] = True      # someone else brought a registered car: owner data stays as it is
         elif not pel[1].get("alamat") and d.get("alamat"):
             out.append(("pelanggan/" + pel[0], dict(pel[1], alamat=d["alamat"])))  # same owner: fill a missing address only
         return out
+    if not pel and kenal:
+        # New vehicle of a customer recognised from the KTP: add it to that customer, no duplicate.
+        r = _db.execute("SELECT data FROM docs WHERE path=?", ("pelanggan/" + kenal,)).fetchone()
+        if r:
+            pel = (kenal, json.loads(r[0]))
     if not pel:
         # New vehicle: reuse the customer with the same phone number (a second car), else a new customer.
         for doc_id, data in _db.execute("SELECT doc_id, data FROM docs WHERE parent='pelanggan'"):
@@ -740,6 +784,8 @@ def _cocokkan_pelanggan(d, now):
     if kend:   # plate known but its owner record is missing: link it to this customer
         out = [x for x in out if x[0] != "kendaraan/" + kend[0]]
         out.append(("kendaraan/" + kend[0], dict(kend[1], pelangganId=pel[0])))
+        d["kendaraanId"], d["pelangganId"] = kend[0], pel[0]
+        return out
     else:
         kend = (secrets.token_hex(7), {"nopol": d["nopol"], "merk": unit.get("merk") or d.get("mobil", ""), "tipe": unit.get("tipe", ""),
                                        "tahun": unit.get("tahun", ""), "warna": unit.get("warna", ""), "vin": unit.get("vin", ""),
@@ -792,6 +838,32 @@ def _unit(u):
             "tahun": (re.search(r"(19|20)\d{2}", str(u.get("tahun") or "")) or [""])[0],
             "warna": _teks(u.get("warna"), 30).upper(), "vin": _kode(u.get("vin") or u.get("noRangka")),
             "noMesin": _kode(u.get("noMesin"))}
+
+
+def _norm_nama(v):
+    return re.sub(r"\s+", " ", re.sub(r"[^A-Z0-9 ]", " ", str(v or "").upper())).strip()
+
+
+def _cari_pelanggan(nama, alamat):
+    """Returning customer from the KTP name: exact name match (case/punctuation ignored); when several
+    customers share the name, the address decides. Returns (id, pelanggan, [kendaraan]) or None."""
+    kunci = _norm_nama(nama)
+    if len(kunci) < 3:
+        return None
+    with _dblock:
+        cocok = [(i, json.loads(d)) for i, d in _db.execute("SELECT doc_id, data FROM docs WHERE parent='pelanggan'")]
+        cocok = [(i, p) for i, p in cocok if _norm_nama(p.get("nama")) == kunci]
+        if len(cocok) > 1:
+            kata = set(_norm_nama(alamat).split())
+            skor = sorted(((len(kata & set(_norm_nama(p.get("alamat")).split())), i, p) for i, p in cocok), key=lambda x: -x[0])
+            if skor[0][0] < 2 or skor[0][0] == skor[1][0]:
+                return None          # cannot tell them apart: treat as a new visitor (the plate still matches on submit)
+            cocok = [(skor[0][1], skor[0][2])]
+        if not cocok:
+            return None
+        pid, p = cocok[0]
+        mobil = [json.loads(d) for (d,) in _db.execute("SELECT data FROM docs WHERE parent='kendaraan'")]
+    return pid, p, [k for k in mobil if k.get("pelangganId") == pid and k.get("nopol")][:10]
 
 
 def antri_foto(h, jenis):
@@ -847,7 +919,20 @@ def antri_foto(h, jenis):
         nama, alamat = _tanpa_nik(_teks(d.get("nama"), 60)), _tanpa_nik(_teks(d.get("alamat"), 160))
         if d.get("ktp") is False or not (nama or alamat):
             return _tolak(h, "Foto tidak terbaca sebagai KTP. Foto ulang lebih dekat dan terang, atau isi manual.", 422)
-        h.json_out(200, {"nama": nama, "alamat": alamat})   # only these two fields, nothing else from the card
+        out = {"nama": nama, "alamat": alamat}   # from the card: only these two fields
+        lama = _cari_pelanggan(nama, alamat)
+        if lama:
+            pid, p, mobil = lama
+            tok = secrets.token_hex(12)
+            with _antri_lock:
+                for k in [k for k, v in _kenal.items() if v[1] < now]:
+                    _kenal.pop(k, None)
+                _kenal[tok] = (pid, now + 3600)
+            # Registered phone stays on the server: only a masked hint is shown.
+            hp = _hp(p.get("telp"))
+            out.update({"lama": True, "kenal": tok, "telpSamaran": (hp[:4] + "•" * max(0, len(hp) - 6) + hp[-2:]) if len(hp) >= 8 else "",
+                        "mobil": [{"nopol": k.get("nopol", ""), "ket": " ".join(str(k.get(f) or "") for f in ("merk", "tipe", "tahun", "warna")).strip()} for k in mobil]})
+        h.json_out(200, out)
         return True
     u = _unit(d)
     nopol = _nopol(d.get("nopol"))
@@ -855,4 +940,112 @@ def antri_foto(h, jenis):
         return _tolak(h, "Foto tidak terbaca sebagai STNK. Foto ulang lebih dekat dan terang, atau isi manual.", 422)
     u["nopol"] = nopol
     h.json_out(200, u)   # vehicle data only; the owner's name and address on the STNK are not returned
+    return True
+
+
+
+# ---------------------------------------------------------------- estimasi body mandiri oleh pelanggan
+EST_MAX_FOTO = 6
+
+
+def _bulat(v, ke=50000):
+    return int(round(v / ke)) * ke
+
+
+def antri_estimasi(h):
+    """Customer self-estimate for body & paint work from photos. Prices come from the workshop's own Body & Cat
+    catalog; only items outside it are priced by the AI. The result is a range, attached to the ticket if taken."""
+    if not h.same_origin():
+        return _tolak(h, "Permintaan ditolak.", 403)
+    if not ai_aktif():
+        return _tolak(h, "Estimasi otomatis belum tersedia. Silakan minta estimasi di bengkel.", 503)
+    ip = h.client_ip()
+    if ip in ("127.0.0.1", "::1") or h.client_address[0] in ("127.0.0.1", "::1"):
+        ip = (h.headers.get("CF-Connecting-IP") or ip).strip()[:64]
+    now, hari = time.time(), _hari()
+    with _antri_lock:
+        for k in [k for k, v in _est_ip.items() if not v or now - v[-1] > 3600]:
+            _est_ip.pop(k, None)
+        jejak = [t for t in _est_ip.get(ip, []) if now - t < 600]
+        if _est_hari["tgl"] != hari:
+            _est_hari.update(tgl=hari, n=0)
+        if len(jejak) >= 3 or _est_hari["n"] >= 150:
+            return _tolak(h, "Terlalu sering membuat estimasi. Coba lagi beberapa menit lagi, atau minta estimasi di bengkel.", 429)
+        jejak.append(now)
+        _est_ip[ip] = jejak
+        _est_hari["n"] += 1
+    import base64
+    try:
+        body = json.loads(h.read_body(EST_MAX_FOTO * 3 * 1024 * 1024) or b"{}")
+        foto = [base64.b64decode(str(x), validate=True) for x in (body.get("foto") or [])][:EST_MAX_FOTO]
+    except Exception:
+        return _tolak(h, "Foto tidak bisa dibaca. Coba foto ulang.")
+    if not foto:
+        return _tolak(h, "Tambahkan minimal 1 foto bagian mobil yang rusak.")
+    imgs = []
+    for raw in foto:
+        mime = "image/jpeg" if raw[:3] == b"\xff\xd8\xff" else "image/png" if raw[:8] == b"\x89PNG\r\n\x1a\n" else "image/webp" if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" else ""
+        if not mime:
+            return _tolak(h, "File harus berupa foto (JPG, PNG, atau WebP).")
+        imgs.append({"type": mime, "data": base64.b64encode(raw).decode()})
+    keluhan, mobil = _teks(body.get("keluhan"), 500), _teks(body.get("mobil"), 60)
+    with _dblock:
+        jasa = [dict(json.loads(d), id=i) for i, d in _db.execute("SELECT doc_id, data FROM docs WHERE parent='jasa'")]
+    jasa = {j["id"]: j for j in jasa if "body" in str(j.get("kategori") or "").lower() or "cat" in str(j.get("kategori") or "").lower().split()}
+    katalog = [{"id": i, "nama": j.get("nama"), "harga": j.get("harga") or 0} for i, j in jasa.items() if (j.get("harga") or 0) > 0]
+    prompt = """Kamu estimator body repair & cat di bengkel mobil Indonesia. Pelanggan memotret sendiri kerusakan mobilnya.
+Mobil: %s. Keterangan pelanggan: %s.
+Kenali setiap panel yang rusak dan jenis kerusakannya (baret, penyok, retak, pecah, karat, cat kusam) beserta tingkatnya.
+Susun pekerjaan yang dibutuhkan memakai KATALOG JASA BENGKEL ini (pakai id-nya; satu baris per panel, qty = jumlah panel):
+%s
+Untuk part yang harus diganti (misalnya bumper pecah parah, lampu pecah, spion patah), tambahkan baris dengan "refId": null,
+nama part, dan perkiraan harga part aftermarket/OEM di Indonesia (rupiah, bilangan bulat).
+Jangan melebih-lebihkan. Bila foto tidak memperlihatkan kerusakan dengan jelas, katakan di catatan.
+Jawab HANYA JSON: {"mobil":true,"temuan":[{"panel":"","kerusakan":"","tingkat":"ringan|sedang|berat"}],
+"item":[{"refId":"id katalog atau null","nama":"","qty":1,"harga":0}],"catatan":""}
+Jika foto bukan mobil atau tidak ada kerusakan yang terlihat, jawab {"mobil":false,"temuan":[],"item":[],"catatan":"alasan singkat"}.""" % (
+        mobil or "tidak disebutkan", keluhan or "(tidak ada)", json.dumps(katalog, ensure_ascii=False))
+    try:
+        d = ambil_json(tanya_ai(prompt, imgs, effort="medium"))
+        if not isinstance(d, dict):
+            raise ErpError("bukan objek JSON")
+    except Exception as e:
+        sys.stderr.write("ESTIMASI: %r\n" % (e,))
+        return _tolak(h, "Estimasi belum bisa dibuat sekarang. Coba lagi, atau minta estimasi di bengkel.", 502)
+    catatan = _teks(d.get("catatan"), 400)
+    if d.get("mobil") is False:
+        return _tolak(h, "Kerusakan belum terlihat di foto. " + (catatan + " " if catatan else "") + "Foto lebih dekat ke bagian yang rusak.", 422)
+    temuan = [{"panel": _teks(t.get("panel"), 60), "kerusakan": _teks(t.get("kerusakan"), 80), "tingkat": t.get("tingkat") if t.get("tingkat") in ("ringan", "sedang", "berat") else ""}
+              for t in (d.get("temuan") or [])[:20] if isinstance(t, dict)]
+    item, total = [], 0
+    for x in (d.get("item") or [])[:30]:
+        if not isinstance(x, dict):
+            continue
+        j = jasa.get(x.get("refId"))
+        try:
+            qty = max(1, min(20, int(round(float(x.get("qty") or 1)))))
+            harga = int(j.get("harga") or 0) if j else max(0, min(25_000_000, int(float(x.get("harga") or 0))))
+        except (TypeError, ValueError):
+            continue
+        if harga <= 0 or (not j and harga < 10000):   # nonsense prices outside the catalog are dropped
+            continue
+        item.append({"nama": _teks(j.get("nama") if j else x.get("nama"), 100), "qty": qty, "harga": harga, "katalog": bool(j)})
+        total += qty * harga
+    if not item:
+        return _tolak(h, "Kerusakan belum terlihat jelas di foto. Foto lebih dekat ke bagian yang rusak, atau minta estimasi di bengkel.", 422)
+    # Customer photos are kept (they are the start of the job's "before" photos); KTP/STNK photos never are.
+    ids = []
+    for raw in foto:
+        fid = secrets.token_hex(16)
+        with open(os.path.join(FOTO, fid), "wb") as f:
+            f.write(raw)
+        ids.append(fid)
+    hasil = {"temuan": temuan, "item": item, "total": total, "min": max(50000, _bulat(total * 0.9)), "max": _bulat(total * 1.25),
+             "catatan": catatan, "foto": ids, "t": int(now * 1000)}
+    tok = secrets.token_hex(12)
+    with _antri_lock:
+        for k in [k for k, v in _est.items() if v[1] < now]:
+            _est.pop(k, None)
+        _est[tok] = (hasil, now + 4 * 3600)
+    h.json_out(200, {"token": tok, "temuan": temuan, "item": item, "min": hasil["min"], "max": hasil["max"], "catatan": catatan})
     return True

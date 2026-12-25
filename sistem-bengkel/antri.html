@@ -56,6 +56,31 @@ button{font:inherit;cursor:pointer}
 .ktp .dua button[data-ok]{background:var(--ok)}
 .stnk-info{font-size:13px;color:var(--muted);margin-top:6px}
 .stnk-info b{color:var(--ink);font-family:ui-monospace,Menlo,Consolas,monospace}
+.lama{background:#eef6ff;border:1.5px solid #bfdbfe;border-radius:14px;padding:12px 14px;margin-top:10px;font-size:14px}
+.lama b.t{display:block;font-size:15px;margin-bottom:6px}
+.lama .pil{display:block;width:100%;text-align:left;margin-top:8px;padding:11px 12px;border:1.5px solid #d4d4d8;border-radius:12px;background:#fff;font:inherit;font-size:15px;color:var(--ink)}
+.lama .pil[aria-pressed=true]{border-color:var(--ok);background:var(--okbg)}
+.lama .pil small{display:block;color:var(--muted);font-size:13px}
+.linkbtn{background:none;border:0;padding:0;margin-top:8px;color:var(--muted);text-decoration:underline;font:inherit;font-size:14px}
+.est{background:#fafafa;border:1.5px solid var(--line);border-radius:14px;padding:14px;margin-top:14px}
+.est h3{margin:0 0 4px;font-size:16px}
+.est p{margin:0 0 10px;font-size:13px;color:var(--muted)}
+.thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+.thumbs div{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#e4e4e7}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.thumbs button{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;font-size:15px;line-height:1}
+.est .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.est .row2 button{border:0;border-radius:12px;padding:12px;font:inherit;font-weight:700;font-size:15px}
+.est .tambah{background:#fff;border:1.5px solid #d4d4d8!important;color:var(--ink)}
+.est .hitung{background:var(--dark);color:#fff}
+.est .hitung[disabled],.est .tambah[disabled]{opacity:.55}
+.hasil{margin-top:12px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px}
+.hasil .rp{font-size:22px;font-weight:800;margin:2px 0 8px}
+.hasil table{width:100%;border-collapse:collapse;font-size:14px}
+.hasil td{padding:5px 0;border-top:1px solid var(--line);vertical-align:top}
+.hasil td:last-child{text-align:right;white-space:nowrap;padding-left:8px}
+.hasil ul{margin:4px 0 10px;padding-left:18px;font-size:14px}
+.hasil .kecil{font-size:12px;color:var(--muted);margin-top:8px}
 .warn{background:#fff7e6;color:#8a5a00;border-radius:12px;padding:10px 14px;margin-top:10px;font-size:14px}
 .ktp p b{display:block;color:var(--ink);font-size:15px}
 .ktp button{width:100%;border:0;border-radius:12px;background:var(--dark);color:#fff;font-weight:700;padding:11px 14px;font-size:15px}
@@ -84,6 +109,10 @@ button{font:inherit;cursor:pointer}
       </div>
       <div class="ok" id="ktp-ok" role="status" hidden></div>
       <div class="warn" id="stnk-warn" role="status" hidden></div>
+      <div class="lama" id="lama-box" hidden>
+        <b class="t" id="lama-judul"></b>
+        <div id="lama-mobil"></div>
+      </div>
       <label for="nama">Nama <i>*</i></label>
       <input id="nama" name="nama" autocomplete="name" maxlength="60" required>
       <label for="telp">No. HP / WhatsApp <i>*</i></label>
@@ -100,8 +129,20 @@ button{font:inherit;cursor:pointer}
       </select>
       <label for="keluhan">Keluhan / permintaan</label>
       <textarea id="keluhan" name="keluhan" maxlength="500" placeholder="mis. ganti oli, AC kurang dingin, bumper depan baret"></textarea>
+      <div class="est" id="est-box" hidden>
+        <h3>Estimasi biaya body &amp; cat (mandiri)</h3>
+        <p>Foto bagian mobil yang rusak (maks. 6 foto: satu foto jauh untuk seluruh sisi, lalu foto dekat tiap kerusakan). AI menghitung perkiraan biaya perbaikan dan pengecatan dari harga bengkel kami.</p>
+        <div class="thumbs" id="est-thumbs"></div>
+        <div class="row2">
+          <button type="button" class="tambah" id="est-tambah">📷 Tambah foto</button>
+          <button type="button" class="hitung" id="est-hitung" disabled>Hitung estimasi</button>
+        </div>
+        <input type="file" id="est-file" accept="image/*" multiple hidden>
+        <div id="est-hasil"></div>
+      </div>
       <div class="hp" aria-hidden="true"><label for="situs">Jangan diisi</label><input id="situs" name="situs" tabindex="-1" autocomplete="off"></div>
       <div class="err" id="err" role="alert" hidden></div>
+      <button type="button" class="linkbtn" id="tanpa-stnk" hidden>Tidak membawa STNK? Lanjut tanpa foto STNK</button>
       <button class="btn" id="kirim" type="submit">Ambil nomor antrian</button>
     </form>
   </section>
@@ -174,16 +215,26 @@ button{font:inherit;cursor:pointer}
     var err = $("err"), b = $("kirim"), isi = {};
     ["nama", "telp", "nopol", "alamat", "mobil", "layanan", "keluhan", "situs"].forEach(function (k) { isi[k] = $(k).value.trim(); });
     if (unit) isi.unit = unit;
-    var salah = isi.nama.length < 2 ? "Isi nama Anda." : isi.telp.replace(/\D/g, "").length < 9 ? "Isi nomor HP / WhatsApp yang aktif."
+    if (kenal) isi.kenal = kenal;
+    if (tanpaStnk) isi.tanpaStnk = true;
+    if (estTok && !$("est-box").hidden) isi.estimasi = estTok;
+    var hpKosongBoleh = kenal && adaHp && !isi.telp;   // returning customer: the registered number is used
+    var salah = isi.nama.length < 2 ? "Isi nama Anda." : !hpKosongBoleh && isi.telp.replace(/\D/g, "").length < 9 ? "Isi nomor HP / WhatsApp yang aktif."
       : isi.nopol.replace(/[^A-Za-z0-9]/g, "").length < 3 ? "Isi nomor polisi kendaraan." : isi.alamat.length < 5 ? "Isi alamat Anda." : "";
     if (salah) { err.textContent = salah; err.hidden = false; return; }
     err.hidden = true; b.disabled = true; b.textContent = "Mengambil nomor…";
     fetch("/antri/ambil", { method: "POST", headers: { "Content-Type": "application/json", "X-KB": "1" }, body: JSON.stringify(isi) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (x) {
+        if (!x.ok && x.j.perluStnk) { $("tanpa-stnk").hidden = false; $("stnk-btn").scrollIntoView({ block: "center" }); }
         if (!x.ok) throw new Error(x.j.error || "Gagal mengambil nomor.");
         simpan({ id: x.j.id, tgl: x.j.tgl, isi: { nama: isi.nama, telp: isi.telp, nopol: isi.nopol, alamat: isi.alamat, mobil: isi.mobil } });
         tampil(x.j); pantau(x.j.id);
+        // Start clean for a possible next ticket (another car): photo data belongs to this ticket only.
+        unit = null; kenal = null; adaHp = false; tanpaStnk = false; estTok = null; estFoto = [];
+        ["ktp-ok", "stnk-warn", "lama-box", "stnk-info", "tanpa-stnk"].forEach(function (k) { $(k).hidden = true; });
+        $("est-hasil").textContent = ""; gambarEst(); $("telp").placeholder = "0812…";
+        ["ktp-btn", "stnk-btn"].forEach(function (k) { var b2 = $(k); b2.removeAttribute("data-ok"); b2.textContent = b2.getAttribute("data-label"); });
       })
       .catch(function (ex) { err.textContent = ex.message && ex.message !== "Failed to fetch" ? ex.message : "Koneksi terputus. Periksa internet Anda, lalu coba lagi."; err.hidden = false; })
       .then(function () { b.disabled = false; b.textContent = "Ambil nomor antrian"; });
@@ -191,8 +242,11 @@ button{font:inherit;cursor:pointer}
 
   // Photo help: KTP fills only name and address (the server drops the NIK); STNK fills the vehicle data.
   // Photos are never stored. The buttons only appear when the workshop has the AI feature switched on.
-  var unit = null;
+  var unit = null, kenal = null, adaHp = false, tanpaStnk = false, estTok = null, fitur = {};
+  $("tanpa-stnk").addEventListener("click", function () { tanpaStnk = true; $("tanpa-stnk").hidden = true; $("err").hidden = true;
+    var w = $("stnk-warn"); w.textContent = "Baik, lanjut tanpa STNK. Tunjukkan STNK ke petugas saat dipanggil, lalu tekan Ambil nomor antrian."; w.hidden = false; });
   fetch("/antri/fitur", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (f) {
+    fitur = f; cekEst();
     if (f.ktp || f.stnk) $("ktp-box").hidden = false;
     if (!f.stnk) $("stnk-btn").hidden = true;
     if (!f.ktp) $("ktp-btn").hidden = true;
@@ -228,11 +282,14 @@ button{font:inherit;cursor:pointer}
   pasang("ktp", function (j) {
     if (j.nama) $("nama").value = j.nama;
     if (j.alamat) $("alamat").value = j.alamat;
-    var ok = $("ktp-ok"); ok.textContent = "Nama dan alamat sudah terisi dari KTP. Periksa lagi, lalu lengkapi No. HP dan keluhan.";
+    var ok = $("ktp-ok");
+    if (j.lama) { tampilLama(j); ok.hidden = true; return; }
+    kenal = null; adaHp = false; $("lama-box").hidden = true;
+    ok.textContent = "Nama dan alamat sudah terisi dari KTP. Data Anda belum ada di bengkel kami: foto juga STNK mobil Anda, lalu lengkapi No. HP dan keluhan.";
     ok.hidden = false; $("telp").focus();
   });
   pasang("stnk", function (j) {
-    var w = $("stnk-warn"); w.hidden = true;
+    var w = $("stnk-warn"); w.hidden = true; $("tanpa-stnk").hidden = true; tanpaStnk = false;
     if (j.nopol && !$("nopol").value.trim()) $("nopol").value = j.nopol;
     else if (j.nopol && nop(j.nopol) !== nop($("nopol").value)) {
       w.textContent = "Nomor polisi di STNK terbaca " + j.nopol + ", berbeda dengan yang Anda isi (" + $("nopol").value.trim() + "). Pastikan STNK milik mobil yang dibawa."; w.hidden = false;
@@ -246,6 +303,91 @@ button{font:inherit;cursor:pointer}
       sp.appendChild(document.createTextNode(p[0] + " ")); var bb = document.createElement("b"); bb.textContent = p[1]; sp.appendChild(bb); info.appendChild(sp);
     });
     info.hidden = !info.childNodes.length;
+  });
+
+  // Returning customer (recognised from the KTP): pick the car being brought; no STNK needed for a registered car.
+  function tampilLama(j) {
+    kenal = j.kenal; adaHp = !!j.telpSamaran;
+    $("lama-judul").textContent = "Selamat datang kembali, " + j.nama + "! Pilih mobil yang Anda bawa:";
+    var box = $("lama-mobil"); box.textContent = "";
+    var tel = $("telp"); tel.placeholder = j.telpSamaran ? j.telpSamaran + " (boleh kosong)" : "0812…";
+    var pilih = function (btn, m) {
+      [].forEach.call(box.querySelectorAll(".pil"), function (x) { x.setAttribute("aria-pressed", "false"); });
+      btn.setAttribute("aria-pressed", "true");
+      if (m) { $("nopol").value = m.nopol; $("mobil").value = m.ket.slice(0, 60); $("stnk-warn").hidden = true; $("tanpa-stnk").hidden = true; $("err").hidden = true; $("keluhan").focus(); }
+      else { $("nopol").value = ""; $("mobil").value = ""; $("nopol").focus();
+        var w = $("stnk-warn"); w.textContent = "Mobil lain yang belum terdaftar: foto STNK-nya dulu."; w.hidden = false; }
+    };
+    (j.mobil || []).forEach(function (m) {
+      var btn = document.createElement("button"); btn.type = "button"; btn.className = "pil"; btn.setAttribute("aria-pressed", "false");
+      var b1 = document.createElement("b"); b1.className = "mono"; b1.textContent = m.nopol; btn.appendChild(b1);
+      if (m.ket) { var sm = document.createElement("small"); sm.textContent = m.ket; btn.appendChild(sm); }
+      btn.addEventListener("click", function () { pilih(btn, m); }); box.appendChild(btn);
+    });
+    var lain = document.createElement("button"); lain.type = "button"; lain.className = "pil"; lain.setAttribute("aria-pressed", "false");
+    lain.textContent = (j.mobil || []).length ? "Mobil lain (belum terdaftar)" : "Daftarkan mobil (foto STNK)";
+    lain.addEventListener("click", function () { pilih(lain, null); }); box.appendChild(lain);
+    $("lama-box").hidden = false;
+    if ((j.mobil || []).length === 1) pilih(box.querySelector(".pil"), j.mobil[0]);
+  }
+
+  // Self-estimate for body & paint: shown when "Body repair & cat" is chosen (or the page is opened with ?estimasi).
+  var estFoto = [];
+  function cekEst() {
+    var on = !!fitur.estimasi && /body/i.test($("layanan").value);
+    $("est-box").hidden = !on;
+  }
+  if (/[?&]estimasi/.test(location.search)) {
+    [].forEach.call($("layanan").options, function (o) { if (/body/i.test(o.text)) $("layanan").value = o.value || o.text; });
+  }
+  $("layanan").addEventListener("change", cekEst);
+  function gambarEst() {
+    var box = $("est-thumbs"); box.textContent = "";
+    estFoto.forEach(function (f, i) {
+      var d = document.createElement("div"), im = document.createElement("img"), x = document.createElement("button");
+      im.src = "data:image/jpeg;base64," + f; im.alt = "Foto kerusakan " + (i + 1);
+      x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Hapus foto " + (i + 1));
+      x.addEventListener("click", function () { estFoto.splice(i, 1); estTok = null; $("est-hasil").textContent = ""; gambarEst(); });
+      d.appendChild(im); d.appendChild(x); box.appendChild(d);
+    });
+    $("est-hitung").disabled = !estFoto.length;
+    $("est-tambah").disabled = estFoto.length >= 6;
+    $("est-tambah").textContent = estFoto.length ? "📷 Tambah foto (" + estFoto.length + "/6)" : "📷 Tambah foto";
+  }
+  $("est-tambah").addEventListener("click", function () { $("est-file").click(); });
+  $("est-file").addEventListener("change", function (e) {
+    var files = [].slice.call(e.target.files || [], 0, 6 - estFoto.length); e.target.value = "";
+    Promise.all(files.map(kecilkan)).then(function (arr) { estFoto = estFoto.concat(arr).slice(0, 6); estTok = null; $("est-hasil").textContent = ""; gambarEst(); })
+      .catch(function (ex) { $("err").textContent = ex.message; $("err").hidden = false; });
+  });
+  var rp = function (n) { return "Rp " + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, "."); };
+  $("est-hitung").addEventListener("click", function () {
+    var b = $("est-hitung"), out = $("est-hasil"), err = $("err");
+    b.disabled = true; b.textContent = "Menghitung…"; err.hidden = true; out.textContent = "";
+    fetch("/antri/estimasi", { method: "POST", headers: { "Content-Type": "application/json", "X-KB": "1" },
+      body: JSON.stringify({ foto: estFoto, keluhan: $("keluhan").value.trim(), mobil: $("mobil").value.trim() }) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (!x.ok) throw new Error(x.j.error || "Estimasi belum bisa dibuat.");
+        var j = x.j; estTok = j.token;
+        var h = document.createElement("div"); h.className = "hasil";
+        var add = function (tag, txt, cls) { var el = document.createElement(tag); if (cls) el.className = cls; el.textContent = txt; h.appendChild(el); return el; };
+        add("div", "Perkiraan biaya", "kecil");
+        add("div", rp(j.min) + " – " + rp(j.max), "rp");
+        if (j.temuan && j.temuan.length) {
+          add("b", "Kerusakan yang terlihat");
+          var ul = add("ul", "");
+          j.temuan.forEach(function (t) { var li = document.createElement("li"); li.textContent = [t.panel, t.kerusakan, t.tingkat].filter(Boolean).join(" · "); ul.appendChild(li); });
+        }
+        var tb = document.createElement("table");
+        j.item.forEach(function (it) { var tr = tb.insertRow(), a = tr.insertCell(), c = tr.insertCell(); a.textContent = it.nama + (it.qty > 1 ? " ×" + it.qty : ""); c.textContent = rp(it.qty * it.harga); });
+        h.appendChild(tb);
+        if (j.catatan) add("div", "Catatan: " + j.catatan, "kecil");
+        add("div", "Ini perkiraan awal dari foto. Harga akhir ditentukan setelah mobil dicek langsung oleh estimator kami (kerusakan di balik panel bisa menambah biaya). Estimasi dan foto ini ikut terkirim saat Anda mengambil nomor antrian.", "kecil");
+        out.appendChild(h);
+      })
+      .catch(function (ex) { err.textContent = ex.message && ex.message !== "Failed to fetch" ? ex.message : "Koneksi terputus. Coba lagi."; err.hidden = false; })
+      .then(function () { b.disabled = !estFoto.length; b.textContent = estTok ? "Hitung ulang" : "Hitung estimasi"; });
   });
 
   if (awal && awal.id && awal.tgl === hari()) pantau(awal.id);

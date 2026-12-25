@@ -176,6 +176,26 @@ tombol **Foto KTP** dan **Foto STNK**. Admin tidak perlu memegang atau memfoto d
 - Dibatasi 8 foto per 10 menit per pengunjung dan 500 foto per hari, supaya tagihan AI aman.
 - Tanpa Fitur AI, tombolnya tidak muncul dan pelanggan mengisi manual seperti biasa.
 
+**Pelanggan lama cukup foto KTP.** Nama di KTP dicocokkan dengan data pelanggan (huruf besar/kecil dan tanda baca
+diabaikan; kalau ada nama kembar, alamat yang menentukan). Bila cocok, muncul "Selamat datang kembali" beserta
+daftar mobilnya; pelanggan tinggal memilih mobil (otomatis terpilih kalau hanya satu) dan mengisi keluhan.
+No. HP boleh dikosongkan: nomor yang terdaftar dipakai. Nomor lengkap tidak pernah ditampilkan, hanya disamarkan.
+Pilih "Mobil lain" untuk mobil yang belum terdaftar: mobil itu ditambahkan ke pelanggan yang sama.
+
+**Mobil baru wajib foto STNK.** Selama Fitur AI aktif, server menolak mobil yang belum terdaftar tanpa data STNK.
+Pelanggan yang tidak membawa STNK bisa menekan "Tidak membawa STNK?"; antriannya diberi tanda
+"Mobil baru, STNK belum difoto" supaya petugas memintanya saat dipanggil.
+
+**Estimasi body & cat mandiri.** Kalau Keperluan = "Body repair & cat" (atau halaman dibuka dengan
+`/antri?estimasi=1`), pelanggan bisa memotret sampai 6 foto kerusakan lalu menekan **Hitung estimasi**.
+- Harga jasa diambil dari **katalog jasa Body & Cat** Anda (menu Katalog Jasa); AI hanya memilih pekerjaan dan
+  jumlah panelnya. Hanya part yang perlu diganti yang harganya diperkirakan AI.
+- Hasil ditampilkan sebagai rentang (−10% s.d. +25%, dibulatkan Rp 50.000) dengan catatan bahwa harga akhir
+  ditentukan setelah dicek estimator.
+- Estimasi dan fotonya ikut tersimpan di antrian. Saat "Terima & buat WO", ringkasannya masuk ke keluhan WO dan
+  fotonya menjadi foto kondisi masuk, sehingga bisa langsung dipakai Asisten estimasi AI di WO.
+- Dibatasi 3 estimasi per 10 menit per pengunjung dan 150 per hari.
+
 Data pelanggan tercatat otomatis, dengan **nomor polisi (unit) sebagai patokan**:
 - **Unit sudah terdaftar** → pelanggan lama. Tidak ada data baru. Kalau yang membawa orang lain (No. HP beda),
   data pemilik tidak diubah; antrian ditandai "dibawa orang lain" dan nama pembawanya dicatat di keluhan WO.
