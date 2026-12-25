@@ -2,10 +2,11 @@
 (function(){
 "use strict";
 const { html } = KB;
-const { useState, useMemo } = React;
+const { useState, useMemo, useEffect } = React;
 
 KB.PelangganPage = () => {
-  const s = KB.useStore(); const [tab, setTab] = useState("kendaraan"); const [q, setQ] = useState("");
+  const s = KB.useStore(); const [tab, setTab] = useState(s.route.tab || "kendaraan"); const [q, setQ] = useState(s.route.q || "");
+  useEffect(() => { setTab(s.route.tab || "kendaraan"); setQ(s.route.q || ""); }, [s.route]);
   const [edit, setEdit] = useState(null);
   const visits = useMemo(() => { const m = {}; s.wo.forEach(w => { if (w.status === "batal") return; const v = m[w.kendaraanId] || (m[w.kendaraanId] = { n: 0, last: 0, total: 0 }); v.n++; v.last = Math.max(v.last, w.tMasuk || 0); v.total += w.invoice ? w.invoice.total : 0; }); return m; }, [s.wo]);
   const due = KB.remindersDue(s);

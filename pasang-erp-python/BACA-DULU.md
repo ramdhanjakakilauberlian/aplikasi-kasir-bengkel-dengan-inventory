@@ -153,12 +153,20 @@ Perintah pertama hanya menampilkan apa yang akan dihapus. Database dicadangkan o
 ## Antrian pelanggan lewat QR
 
 Pelanggan yang datang scan poster QR, lalu terbuka halaman `kilauberlian.com/antri` (tanpa login).
-Di situ mereka isi nama, No. HP, nomor polisi, mobil, keperluan, dan keluhan, lalu langsung dapat nomor antrian
+Di situ mereka isi nama, No. HP, alamat, nomor polisi, mobil, keperluan, dan keluhan, lalu langsung dapat nomor antrian
 (A-001, A-002, ... mulai lagi dari A-001 setiap hari). Halaman itu memberi tahu otomatis saat nomornya dipanggil.
+
+Data pelanggan tercatat otomatis, dengan **nomor polisi (unit) sebagai patokan**:
+- **Unit sudah terdaftar** → pelanggan lama. Tidak ada data baru. Kalau yang membawa orang lain (No. HP beda),
+  data pemilik tidak diubah; antrian ditandai "dibawa orang lain" dan nama pembawanya dicatat di keluhan WO.
+- **Unit baru, No. HP sudah ada** → unit ditambahkan ke pelanggan yang sama (mobil kedua).
+- **Unit baru, No. HP baru** → pelanggan baru dan unit baru dibuat (bertanda `sumber: antrian`).
+- Penulisan nomor polisi tidak berpengaruh: `B3956EWV` dan `B 3956 EWV` dianggap unit yang sama.
 
 Di ERP, menu **Antrian**:
 - **Panggil berikutnya**: nomor terkecil yang menunggu dipanggil, HP pelanggan langsung menampilkan "Giliran Anda".
 - **Terima & buat WO**: form "Kendaraan masuk" terbuka dengan data pelanggan sudah terisi. Setelah disimpan, antrian tercatat jadi WO.
+- **Data pelanggan**: membuka menu Pelanggan, langsung tersaring ke unit itu.
 - **Kembalikan** / **Batal**, tombol **WA** untuk memanggil lewat WhatsApp.
 - **Tutup antrian online** (manajer): pelanggan yang scan diminta langsung ke meja service advisor.
 - **Unduh poster QR**: poster A4 siap cetak. Versi PDF ada di folder `poster-antrian` di repo.

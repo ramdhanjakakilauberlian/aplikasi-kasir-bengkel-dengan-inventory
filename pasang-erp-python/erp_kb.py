@@ -608,7 +608,7 @@ def antri_ambil(h):
         h.json_out(400, {"error": "Data tidak valid."})
         return True
     nama, telp, nopol = _teks(body.get("nama"), 60), re.sub(r"[^\d+]", "", str(body.get("telp") or ""))[:16], _nopol(body.get("nopol"))
-    mobil, keluhan = _teks(body.get("mobil"), 60), _teks(body.get("keluhan"), 500)
+    mobil, keluhan, alamat = _teks(body.get("mobil"), 60), _teks(body.get("keluhan"), 500), _teks(body.get("alamat"), 160)
     layanan = body.get("layanan") if body.get("layanan") in LAYANAN else "Lainnya"
     if len(nama) < 2:
         return _tolak(h, "Isi nama Anda.")
@@ -616,6 +616,8 @@ def antri_ambil(h):
         return _tolak(h, "Isi nomor HP / WhatsApp yang aktif.")
     if len(nopol.replace(" ", "")) < 3:
         return _tolak(h, "Isi nomor polisi kendaraan.")
+    if len(alamat) < 5:
+        return _tolak(h, "Isi alamat Anda.")
 
     # Behind Cloudflare every visitor arrives from a few Cloudflare addresses; count the real visitor instead.
     ip = h.client_ip()
@@ -639,7 +641,7 @@ def antri_ambil(h):
         # The same vehicle already waiting today: show its ticket again instead of a second number.
         for doc_id, data in _db.execute("SELECT doc_id, data FROM docs WHERE parent='antrian'"):
             x = json.loads(data)
-            if x.get("tgl") == hari and x.get("nopol") == nopol and x.get("status") in ("menunggu", "dipanggil"):
+            if x.get("tgl") == hari and str(x.get("nopol") or "").replace(" ", "") == nopol.replace(" ", "") and x.get("status") in ("menunggu", "dipanggil"):
                 out = _tiket_publik(x, _didepan(x) if x.get("status") == "menunggu" else 0)
                 out.update({"id": doc_id, "lama": True})
                 h.json_out(200, out)
@@ -653,9 +655,10 @@ def antri_ambil(h):
             r = _db.execute("SELECT data FROM docs WHERE path=?", (seq,)).fetchone()
             n = (json.loads(r[0]).get("n", 0) if r else 0) + 1
             d = {"no": n, "kode": "A-%03d" % n, "tgl": hari, "t": int(now * 1000), "nama": nama, "telp": telp, "nopol": nopol,
-                 "mobil": mobil, "layanan": layanan, "keluhan": keluhan, "status": "menunggu", "sumber": "qr"}
+                 "mobil": mobil, "alamat": alamat, "layanan": layanan, "keluhan": keluhan, "status": "menunggu", "sumber": "qr"}
+            tulis = [(seq, {"n": n})] + _cocokkan_pelanggan(d, now) + [("antrian/" + tid, d)]
             rv = _naik_rev()
-            for path, data in ((seq, {"n": n}), ("antrian/" + tid, d)):
+            for path, data in tulis:
                 seg = path.split("/")
                 _db.execute("INSERT INTO docs (path, parent, doc_id, data, rev, updated) VALUES (?,?,?,?,?,?) "
                             "ON CONFLICT(path) DO UPDATE SET data=excluded.data, rev=excluded.rev, updated=excluded.updated",
@@ -668,6 +671,60 @@ def antri_ambil(h):
     out["id"] = tid
     h.json_out(200, out)
     return True
+
+
+def _hp(v):
+    v = re.sub(r"\D", "", str(v or ""))
+    return "0" + v[2:] if v.startswith("62") else v
+
+
+def _cocokkan_pelanggan(d, now):
+    """The vehicle (plate number) is the key: a known plate means a known customer, whoever brings it.
+    Fills d with pelangganId/kendaraanId and returns the documents to write (none for a known vehicle)."""
+    kunci = d["nopol"].replace(" ", "")
+    kend = pel = None
+    for doc_id, data in _db.execute("SELECT doc_id, data FROM docs WHERE parent='kendaraan'"):
+        x = json.loads(data)
+        if str(x.get("nopol") or "").upper().replace(" ", "") == kunci:
+            kend = (doc_id, x)
+            break
+    if kend and kend[1].get("pelangganId"):
+        r = _db.execute("SELECT data FROM docs WHERE path=?", ("pelanggan/" + kend[1]["pelangganId"],)).fetchone()
+        if r:
+            pel = (kend[1]["pelangganId"], json.loads(r[0]))
+    out, t = [], int(now * 1000)
+    if kend and kend[1].get("nopol"):
+        d["nopol"] = kend[1]["nopol"]        # use the registered spelling (e.g. "B 3956 EWV", not "B3956EWV")
+    if kend and pel:
+        d.update({"kendaraanId": kend[0], "pelangganId": pel[0], "pelLama": True, "pemilik": pel[1].get("nama", "")})
+        sama = _hp(pel[1].get("telp")) == _hp(d["telp"])
+        if not sama:
+            d["dibawaOrangLain"] = True      # someone else brought a registered car: owner data stays as it is
+        elif not pel[1].get("alamat") and d.get("alamat"):
+            out.append(("pelanggan/" + pel[0], dict(pel[1], alamat=d["alamat"])))  # same owner: fill a missing address only
+        return out
+    if not pel:
+        # New vehicle: reuse the customer with the same phone number (a second car), else a new customer.
+        for doc_id, data in _db.execute("SELECT doc_id, data FROM docs WHERE parent='pelanggan'"):
+            x = json.loads(data)
+            if _hp(x.get("telp")) and _hp(x.get("telp")) == _hp(d["telp"]):
+                pel = (doc_id, x)
+                break
+    if pel:
+        d["pelLama"] = True
+        d["pemilik"] = pel[1].get("nama", "")
+    else:
+        pel = (secrets.token_hex(7), {"nama": d["nama"], "telp": d["telp"], "alamat": d.get("alamat", ""), "npwp": "", "dibuat": t, "sumber": "antrian"})
+        out.append(("pelanggan/" + pel[0], pel[1]))
+        d["pelLama"] = False
+    if kend:   # plate known but its owner record is missing: link it to this customer
+        out.append(("kendaraan/" + kend[0], dict(kend[1], pelangganId=pel[0])))
+    else:
+        kend = (secrets.token_hex(7), {"nopol": d["nopol"], "merk": d.get("mobil", ""), "tipe": "", "tahun": "", "warna": "", "vin": "", "noMesin": "",
+                                       "pelangganId": pel[0], "dibuat": t, "sumber": "antrian"})
+        out.append(("kendaraan/" + kend[0], kend[1]))
+    d["kendaraanId"], d["pelangganId"], d["kendBaru"] = kend[0], pel[0], True
+    return out
 
 
 def _tolak(h, msg, code=400):

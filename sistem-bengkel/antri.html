@@ -67,6 +67,8 @@ button{font:inherit;cursor:pointer}
       <input id="telp" name="telp" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="0812…" required>
       <label for="nopol">Nomor polisi <i>*</i></label>
       <input id="nopol" name="nopol" class="mono" maxlength="12" placeholder="KT 1234 AB" autocapitalize="characters" required>
+      <label for="alamat">Alamat <i>*</i></label>
+      <input id="alamat" name="alamat" autocomplete="street-address" maxlength="160" placeholder="Jalan, nomor, kelurahan, kota" required>
       <label for="mobil">Merk &amp; tipe mobil</label>
       <input id="mobil" name="mobil" maxlength="60" placeholder="mis. Toyota Avanza 2019">
       <label for="layanan">Keperluan</label>
@@ -110,7 +112,7 @@ button{font:inherit;cursor:pointer}
 
   // Prefill from the last visit on this phone (name, phone, plate), never from anyone else.
   var awal = muat();
-  if (awal && awal.isi) ["nama", "telp", "nopol", "mobil"].forEach(function (k) { if (awal.isi[k]) $(k).value = awal.isi[k]; });
+  if (awal && awal.isi) ["nama", "telp", "nopol", "alamat", "mobil"].forEach(function (k) { if (awal.isi[k]) $(k).value = awal.isi[k]; });
 
   function tampil(t) {
     $("form-box").hidden = true; $("tiket-box").hidden = false;
@@ -147,16 +149,16 @@ button{font:inherit;cursor:pointer}
   $("f").addEventListener("submit", function (e) {
     e.preventDefault();
     var err = $("err"), b = $("kirim"), isi = {};
-    ["nama", "telp", "nopol", "mobil", "layanan", "keluhan", "situs"].forEach(function (k) { isi[k] = $(k).value.trim(); });
+    ["nama", "telp", "nopol", "alamat", "mobil", "layanan", "keluhan", "situs"].forEach(function (k) { isi[k] = $(k).value.trim(); });
     var salah = isi.nama.length < 2 ? "Isi nama Anda." : isi.telp.replace(/\D/g, "").length < 9 ? "Isi nomor HP / WhatsApp yang aktif."
-      : isi.nopol.replace(/[^A-Za-z0-9]/g, "").length < 3 ? "Isi nomor polisi kendaraan." : "";
+      : isi.nopol.replace(/[^A-Za-z0-9]/g, "").length < 3 ? "Isi nomor polisi kendaraan." : isi.alamat.length < 5 ? "Isi alamat Anda." : "";
     if (salah) { err.textContent = salah; err.hidden = false; return; }
     err.hidden = true; b.disabled = true; b.textContent = "Mengambil nomor…";
     fetch("/antri/ambil", { method: "POST", headers: { "Content-Type": "application/json", "X-KB": "1" }, body: JSON.stringify(isi) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (x) {
         if (!x.ok) throw new Error(x.j.error || "Gagal mengambil nomor.");
-        simpan({ id: x.j.id, tgl: x.j.tgl, isi: { nama: isi.nama, telp: isi.telp, nopol: isi.nopol, mobil: isi.mobil } });
+        simpan({ id: x.j.id, tgl: x.j.tgl, isi: { nama: isi.nama, telp: isi.telp, nopol: isi.nopol, alamat: isi.alamat, mobil: isi.mobil } });
         tampil(x.j); pantau(x.j.id);
       })
       .catch(function (ex) { err.textContent = ex.message && ex.message !== "Failed to fetch" ? ex.message : "Koneksi terputus. Periksa internet Anda, lalu coba lagi."; err.hidden = false; })
