@@ -617,7 +617,11 @@ def antri_ambil(h):
     if len(nopol.replace(" ", "")) < 3:
         return _tolak(h, "Isi nomor polisi kendaraan.")
 
-    ip, now = h.client_ip(), time.time()
+    # Behind Cloudflare every visitor arrives from a few Cloudflare addresses; count the real visitor instead.
+    ip = h.client_ip()
+    if ip in ("127.0.0.1", "::1") or h.client_address[0] in ("127.0.0.1", "::1"):
+        ip = (h.headers.get("CF-Connecting-IP") or ip).strip()[:64]
+    now = time.time()
     with _antri_lock:
         for k in [k for k, v in _antri_ip.items() if not v or now - v[-1] > 3600]:
             _antri_ip.pop(k, None)
