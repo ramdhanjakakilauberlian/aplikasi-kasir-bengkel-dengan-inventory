@@ -85,7 +85,7 @@ Website kembali persis seperti semula. Data ERP tidak ikut dihapus.
 
 ## Fitur AI di ERP (opsional)
 
-Fitur AI dipakai untuk membaca foto STNK di form **Kendaraan masuk** (merk, tipe, tahun, warna, no. rangka,
+Fitur AI dipakai untuk mengisi nama & alamat dari foto KTP di halaman antrian (tanpa NIK), membaca foto STNK di form **Kendaraan masuk** (merk, tipe, tahun, warna, no. rangka,
 no. mesin terisi otomatis) dan menyusun estimasi dari foto. Selama AI belum aktif, form menampilkan tulisan
 "Fitur AI belum aktif di server". Cara mengaktifkannya:
 
@@ -160,6 +160,14 @@ Perintah pertama hanya menampilkan apa yang akan dihapus. Database dicadangkan o
 Pelanggan yang datang scan poster QR, lalu terbuka halaman `kilauberlian.com/antri` (tanpa login).
 Di situ mereka isi nama, No. HP, alamat, nomor polisi, mobil, keperluan, dan keluhan, lalu langsung dapat nomor antrian
 (A-001, A-002, ... mulai lagi dari A-001 setiap hari). Halaman itu memberi tahu otomatis saat nomornya dipanggil.
+
+**Foto KTP (isi cepat):** kalau Fitur AI aktif, form antrian menampilkan tombol **Foto KTP**. Nama dan alamat
+terisi otomatis; pelanggan tinggal mengisi No. HP, nomor polisi, dan keluhan.
+- **NIK tidak pernah disimpan.** AI diminta hanya menyalin nama dan alamat, dan server tetap membuang NIK
+  (label maupun deretan angkanya) sebelum apa pun dikirim balik atau disimpan.
+- Foto KTP hanya diproses sesaat di memori, tidak disimpan ke disk dan tidak dicatat di log.
+- Dibatasi 5 kali per 10 menit per pengunjung dan 300 kali per hari, supaya tagihan AI aman.
+- Tanpa Fitur AI, tombolnya tidak muncul dan pelanggan mengisi manual seperti biasa.
 
 Data pelanggan tercatat otomatis, dengan **nomor polisi (unit) sebagai patokan**:
 - **Unit sudah terdaftar** → pelanggan lama. Tidak ada data baru. Kalau yang membawa orang lain (No. HP beda),

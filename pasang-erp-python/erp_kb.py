@@ -31,6 +31,9 @@ TIKET_RE = re.compile(r"^[a-f0-9]{20}$")
 LAYANAN = ("Servis berkala", "Perbaikan mesin", "Body repair & cat", "Lainnya")
 _antri_ip = {}        # ip -> [waktu ambil antrian], batas wajar per HP/jaringan
 _antri_lock = threading.Lock()
+_ktp_ip = {}          # ip -> [waktu baca KTP]
+_ktp_hari = {"tgl": "", "n": 0}
+NIK_RE = re.compile(r"(?:\bNIK\b\s*[:.]?\s*)?\d[\d\s.\-]{11,}\d|\bNIK\b\s*[:.]?", re.I)   # NIK (label and 12+ digits) never leaves this server
 
 
 class ErpError(Exception):
@@ -281,7 +284,7 @@ def impor(path_json, foto_dir=None, timpa=False):
 
 
 # ---------------------------------------------------------------- AI (optional)
-def tanya_ai(prompt, images):
+def tanya_ai(prompt, images, effort="medium"):
     if not ai_aktif():
         raise ErpError("Fitur AI belum diaktifkan di server.", 503)
     import anthropic
@@ -292,7 +295,7 @@ def tanya_ai(prompt, images):
     content.append({"type": "text", "text": str(prompt)})
     client = anthropic.Anthropic()
     try:
-        msg = _panggil(client, content)
+        msg = _panggil(client, content, effort)
     except anthropic.AuthenticationError:
         raise ErpError("Kunci ANTHROPIC_API_KEY ditolak. Periksa lagi kuncinya di server.", 502)
     if msg.stop_reason == "refusal":
@@ -300,12 +303,12 @@ def tanya_ai(prompt, images):
     return "".join(b.text for b in msg.content if b.type == "text")
 
 
-def _panggil(client, content):
+def _panggil(client, content, effort="medium"):
     return client.beta.messages.create(
         model=os.environ.get("ERP_AI_MODEL", "claude-opus-5-6"),
         max_tokens=16000,
         messages=[{"role": "user", "content": content}],
-        output_config={"effort": "medium"},
+        output_config={"effort": effort},
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
     )
@@ -386,6 +389,9 @@ def handle_get(h, path):
         return antri_logo(h)
     if path == "/antri/status":
         return antri_status(h)
+    if path == "/antri/fitur":
+        h.json_out(200, {"ktp": ai_aktif()})
+        return True
     if path.startswith("/erp-app"):
         h.send_error(404)             # served only through /erp/..., behind the login
         return True
@@ -463,6 +469,8 @@ def handle_post(h, path):
         return True
     if path == "/antri/ambil":
         return antri_ambil(h)
+    if path == "/antri/ktp":
+        return antri_ktp(h)
     if not path.startswith("/erp/api"):
         return False
     if not h.same_origin():
@@ -729,4 +737,70 @@ def _cocokkan_pelanggan(d, now):
 
 def _tolak(h, msg, code=400):
     h.json_out(code, {"error": msg})
+    return True
+
+
+
+# ---------------------------------------------------------------- baca KTP di halaman antrian (nama & alamat saja, tanpa NIK)
+KTP_PROMPT = """Foto terlampir seharusnya KTP Indonesia. Salin HANYA dua hal ini persis seperti tertulis:
+- nama: kolom "Nama".
+- alamat: gabungkan kolom "Alamat", "RT/RW", "Kel/Desa", "Kecamatan", lalu kabupaten/kota di bagian atas kartu,
+  dipisah koma. Contoh: "JL. MERDEKA NO. 5, RT 001/002, SUNGAI PINANG, SAMARINDA ILIR, KOTA SAMARINDA".
+JANGAN menuliskan NIK, tanggal lahir, agama, status, pekerjaan, atau data lain apa pun.
+Jawab HANYA JSON: {"nama":"","alamat":"","ktp":true}
+Jika foto bukan KTP atau tidak terbaca, jawab {"nama":"","alamat":"","ktp":false}."""
+
+
+def _tanpa_nik(v):
+    v = re.sub(r"\s{2,}", " ", NIK_RE.sub("", v))
+    return re.sub(r"\s*,(\s*,)+", ",", v).strip(" ,")
+
+
+def antri_ktp(h):
+    if not h.same_origin():
+        return _tolak(h, "Permintaan ditolak.", 403)
+    if not ai_aktif():
+        return _tolak(h, "Baca KTP otomatis belum tersedia. Silakan isi manual.", 503)
+    ip = h.client_ip()
+    if ip in ("127.0.0.1", "::1") or h.client_address[0] in ("127.0.0.1", "::1"):
+        ip = (h.headers.get("CF-Connecting-IP") or ip).strip()[:64]
+    now, hari = time.time(), _hari()
+    with _antri_lock:
+        for k in [k for k, v in _ktp_ip.items() if not v or now - v[-1] > 3600]:
+            _ktp_ip.pop(k, None)
+        jejak = [t for t in _ktp_ip.get(ip, []) if now - t < 600]
+        if _ktp_hari["tgl"] != hari:
+            _ktp_hari.update(tgl=hari, n=0)
+        if len(jejak) >= 5 or _ktp_hari["n"] >= 300:
+            return _tolak(h, "Terlalu sering membaca KTP. Silakan isi manual.", 429)
+        jejak.append(now)
+        _ktp_ip[ip] = jejak
+        _ktp_hari["n"] += 1
+    import base64
+    try:
+        body = json.loads(h.read_body(4 * 1024 * 1024) or b"{}")
+        raw = base64.b64decode(str(body.get("data", "")), validate=True)
+    except Exception:
+        return _tolak(h, "Foto tidak bisa dibaca. Coba foto ulang.")
+    if raw[:3] == b"\xff\xd8\xff":
+        mime = "image/jpeg"
+    elif raw[:8] == b"\x89PNG\r\n\x1a\n":
+        mime = "image/png"
+    elif raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        mime = "image/webp"
+    else:
+        return _tolak(h, "File harus berupa foto (JPG, PNG, atau WebP).")
+    # The photo is only held in memory for this request: never written to disk, never logged.
+    try:
+        d = ambil_json(tanya_ai(KTP_PROMPT, [{"type": mime, "data": base64.b64encode(raw).decode()}], effort="low"))
+    except ErpError as e:
+        sys.stderr.write("KTP: %s\n" % e)
+        return _tolak(h, "KTP belum bisa dibaca sekarang. Silakan isi manual.", 502)
+    except Exception as e:
+        sys.stderr.write("KTP ERROR %r\n" % (e,))
+        return _tolak(h, "KTP belum bisa dibaca sekarang. Silakan isi manual.", 502)
+    nama, alamat = _tanpa_nik(_teks(d.get("nama"), 60)), _tanpa_nik(_teks(d.get("alamat"), 160))
+    if d.get("ktp") is False or not (nama or alamat):
+        return _tolak(h, "Foto tidak terbaca sebagai KTP. Foto ulang lebih dekat dan terang, atau isi manual.", 422)
+    h.json_out(200, {"nama": nama, "alamat": alamat})   # only these two fields, nothing else from the card
     return True
