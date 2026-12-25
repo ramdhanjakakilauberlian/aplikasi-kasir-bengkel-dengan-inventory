@@ -43,7 +43,7 @@ KB.csv = rows => "﻿" + rows.map(r => r.map(v => { const s = String(v ?? ""); r
 /* ---------- store ---------- */
 const store = { state: {
   ready: false, error: null, route: { p: "beranda" },
-  cfg: {}, master: {}, pelanggan: [], kendaraan: [], mitra: [], barang: [], jasa: [], supplier: [], wo: [], po: [],
+  cfg: {}, master: {}, pelanggan: [], kendaraan: [], mitra: [], barang: [], jasa: [], supplier: [], wo: [], po: [], antrian: [],
   locks: {}, loaded: {}, role: "staf", canWrite: true, me: null, toast: null, confirm: null, aiImages: false
 }, subs: new Set() };
 KB.get = () => store.state;
@@ -303,6 +303,7 @@ KB.boot = async () => {
   ["pelanggan", "kendaraan", "mitra", "barang", "jasa", "supplier"].forEach(k => list(k));
   list("wo", db.collection("wo").orderBy("tMasuk", "desc").limit(1000));
   list("po", db.collection("po").orderBy("t", "desc").limit(500));
+  list("antrian", db.collection("antrian").orderBy("t", "desc").limit(400));
   db.collection("periode").onSnapshot(s => { const locks = {}; s.docs.forEach(d => { if (d.data().tutup) locks[d.id] = d.data(); }); KB.set({ locks }); }, onErr);
   db.doc("cfg/toko").onSnapshot(s => { KB.set({ cfg: s.exists ? s.data() : {} }); mark("cfg"); }, onErr);
   db.doc("cfg/master").onSnapshot(s => { KB.set({ master: s.exists ? s.data() : {} }); mark("master"); }, onErr);

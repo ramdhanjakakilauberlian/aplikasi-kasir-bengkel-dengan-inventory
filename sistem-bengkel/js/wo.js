@@ -200,11 +200,11 @@ KB.WOCard = ({ wo }) => {
 };
 
 /* ---------- Intake wizard ---------- */
-KB.NewWO = ({ mode, onClose }) => {
+KB.NewWO = ({ mode, onClose, awal, onSaved }) => {
   const s = KB.useStore();
   const [step, setStep] = useState(1);
   const [f, setF] = useState({ nopol: "", kendaraanId: "", pelangganId: "", pel: { nama: "", telp: "", alamat: "", npwp: "" }, kend: { merk: "", tipe: "", tahun: "", warna: "", vin: "", noMesin: "" },
-    odometer: 0, bbm: "1/2", keluhan: "", bawaan: "", jenis: "pribadi", mitraId: "", noPolis: "", noKlaim: "", ownRisk: 0, sa: "", jadwal: KB.ymd(Date.now() + KB.DAY) + "T09:00" });
+    odometer: 0, bbm: "1/2", keluhan: "", bawaan: "", jenis: "pribadi", mitraId: "", noPolis: "", noKlaim: "", ownRisk: 0, sa: "", jadwal: KB.ymd(Date.now() + KB.DAY) + "T09:00", ...(awal || {}) });
   const [aiBusy, setAiBusy] = useState(false); const [saving, setSaving] = useState(false);
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
   const setP = (k, v) => setF(x => ({ ...x, pel: { ...x.pel, [k]: v } }));
@@ -214,7 +214,7 @@ KB.NewWO = ({ mode, onClose }) => {
     if (found && f.kendaraanId !== found.id) {
       const p = s.pelanggan.find(x => x.id === found.pelangganId) || {};
       setF(x => ({ ...x, kendaraanId: found.id, pelangganId: p.id || "", kend: { merk: found.merk || "", tipe: found.tipe || "", tahun: found.tahun || "", warna: found.warna || "", vin: found.vin || "", noMesin: found.noMesin || "" },
-        pel: { nama: p.nama || "", telp: p.telp || "", alamat: p.alamat || "", npwp: p.npwp || "" } }));
+        pel: { nama: p.nama || x.pel.nama, telp: p.telp || x.pel.telp, alamat: p.alamat || x.pel.alamat, npwp: p.npwp || x.pel.npwp } }));
     }
     if (!found && f.kendaraanId) setF(x => ({ ...x, kendaraanId: "", pelangganId: "" }));
   }, [found]);
@@ -254,6 +254,7 @@ KB.NewWO = ({ mode, onClose }) => {
         timeline: [{ t, s: status, uid: (s.me || {}).id || "" }]
       });
       KB.audit(mode === "booking" ? "Booking dibuat" : "WO dibuat", no, kData.nopol);
+      if (onSaved) await onSaved(id, no);
       KB.toast(no + " dibuat");
       onClose(); KB.go("wo", { id, tab: status === "diterima" ? "foto" : "ringkasan" });
     } catch (e) { KB.err(e); } finally { setSaving(false); }

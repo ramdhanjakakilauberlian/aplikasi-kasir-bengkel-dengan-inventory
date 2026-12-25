@@ -52,6 +52,7 @@ KB.BerandaPage = () => {
       <p class="sub">${new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · ${s.cfg.nama || "Bengkel Kilau Berlian"}</p></div>
       ${s.canWrite && html`<${KB.WOButtons} onPick=${m => KB.go("wolist", { baru: m })}/>`}</div>
     <${KB.SetupCard}/>
+    ${(n => n > 0 && html`<button class="note warn" style="text-align:left;cursor:pointer;width:100%;font:inherit" onClick=${() => KB.go("antrian")}><b>${n} pelanggan menunggu di antrian.</b> Buka menu Antrian untuk memanggil →</button>`)(KB.antrianHariIni(s).filter(a => a.status === "menunggu").length)}
     ${s.slow && html`<div class="note warn">Sebagian data belum termuat. Periksa koneksi internet.</div>`}
     <div class="panel"><div class="hd"><h2>Mobil di bengkel sekarang: ${active.length}</h2><button class="btn sm" onClick=${() => KB.go("produksi")}>Papan produksi</button></div>
       <div class="g4" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr))">${lanes.map(([l, n]) => html`<button key=${l} class="kpi" style="cursor:pointer;text-align:left" onClick=${() => KB.go(l === "menunggu" || l === "selesai" ? "wolist" : "produksi")}><div class="l">${n}</div><div class="v num">${cnt(l)}</div></button>`)}</div></div>

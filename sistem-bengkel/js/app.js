@@ -5,7 +5,7 @@ const { html } = KB;
 const { useState, useEffect } = React;
 
 const NAV = [
-  ["beranda", "Beranda", "home"], ["wolist", "Work Order", "wo"], ["produksi", "Produksi", "board"],
+  ["beranda", "Beranda", "home"], ["antrian", "Antrian", "queue"], ["wolist", "Work Order", "wo"], ["produksi", "Produksi", "board"],
   ["sep", "Data"], ["pelanggan", "Pelanggan", "car"], ["inventori", "Inventori", "box"], ["jasa", "Katalog Jasa", "tool"],
   ["sep", "Uang"], ["keuangan", "Keuangan", "money"], ["pajak", "Pajak", "tax"], ["laporan", "Laporan", "chart"],
   ["sep", ""], ["pengaturan", "Pengaturan", "gear"]
@@ -179,12 +179,13 @@ const App = () => {
   const page = r.p === "beranda" ? html`<${KB.BerandaPage}/>` : r.p === "wolist" ? html`<${KB.WOListPage}/>` : r.p === "wo" ? html`<${KB.WODetailPage} key=${r.id} id=${r.id}/>`
     : r.p === "produksi" ? html`<${KB.BoardPage}/>` : r.p === "pelanggan" ? html`<${KB.PelangganPage}/>` : r.p === "inventori" ? html`<${KB.InventoriPage}/>`
     : r.p === "jasa" ? html`<${KB.JasaPage}/>` : r.p === "keuangan" ? html`<${KB.KeuanganPage}/>` : r.p === "pajak" ? html`<${KB.PajakPage}/>`
-    : r.p === "laporan" ? html`<${KB.LaporanPage}/>` : r.p === "pengaturan" ? html`<${KB.PengaturanPage}/>` : r.p === "menu" ? html`<${Menu}/>` : html`<${KB.BerandaPage}/>`;
+    : r.p === "laporan" ? html`<${KB.LaporanPage}/>` : r.p === "pengaturan" ? html`<${KB.PengaturanPage}/>` : r.p === "antrian" ? html`<${KB.AntrianPage}/>` : r.p === "menu" ? html`<${Menu}/>` : html`<${KB.BerandaPage}/>`;
   const waiting = s.wo.filter(w => w.status === "menunggu").length;
+  const antre = KB.antrianHariIni(s).filter(a => a.status === "menunggu").length;
   return html`<div class="shell">
     <nav class="rail" aria-label="Menu utama">
       <div class="logo"><img class="mark" src="img/logo-v2.png" alt="Logo Kilau Berlian"/><div class="brandtxt">KILAU BERLIA<b>N</b><small>Sistem Bengkel</small></div></div>
-      ${NAV.map(([k, l, i], idx) => k === "sep" ? html`<div key=${"s" + idx} class="navsep">${l}</div>` : html`<button key=${k} class="navbtn" aria-current=${cur === k ? "page" : null} onClick=${() => KB.go(k)}><${KB.Icon} n=${i}/>${l}${k === "wolist" && waiting ? html`<span class="badge" title="menunggu persetujuan">${waiting}</span>` : ""}</button>`)}
+      ${NAV.map(([k, l, i], idx) => k === "sep" ? html`<div key=${"s" + idx} class="navsep">${l}</div>` : html`<button key=${k} class="navbtn" aria-current=${cur === k ? "page" : null} onClick=${() => KB.go(k)}><${KB.Icon} n=${i}/>${l}${k === "wolist" && waiting ? html`<span class="badge" title="menunggu persetujuan">${waiting}</span>` : ""}${k === "antrian" && antre ? html`<span class="badge" title="pelanggan menunggu">${antre}</span>` : ""}</button>`)}
       ${KB.isManajer() && KB.adminWeb() && html`<div class="navsep">Website</div>`}<${KelolaWeb} cls="navbtn"/><${Keluar} cls="navbtn"/>
       <div class="who"><span class="av" aria-hidden="true">${((s.me && s.me.name) || "P").trim().charAt(0).toUpperCase()}</span><span><b>${s.me && s.me.name ? s.me.name : "Pengguna"}</b>${s.role === "manajer" ? "Manajer" : "Staf"}${!s.canWrite ? " · hanya lihat" : ""}</span></div>
     </nav>
@@ -195,7 +196,7 @@ const App = () => {
       ${EYEBROW[cur] && html`<div class="crumb eyebrow">${EYEBROW[cur]}</div>`}
       ${page}
     </main>
-    <nav class="bottombar" aria-label="Menu cepat">${[["beranda", "Beranda", "home"], ["wolist", "WO", "wo"], ["produksi", "Produksi", "board"], ["inventori", "Stok", "box"], ["menu", "Lainnya", "more"]].map(([k, l, i]) => html`<button key=${k} aria-current=${cur === k || (k === "menu" && !["beranda", "wolist", "produksi", "inventori"].includes(cur)) ? "page" : null} onClick=${() => KB.go(k)}><${KB.Icon} n=${i}/>${l}</button>`)}</nav>
+    <nav class="bottombar" aria-label="Menu cepat">${[["beranda", "Beranda", "home"], ["antrian", "Antrian", "queue"], ["wolist", "WO", "wo"], ["produksi", "Produksi", "board"], ["menu", "Lainnya", "more"]].map(([k, l, i]) => html`<button key=${k} aria-current=${cur === k || (k === "menu" && !["beranda", "antrian", "wolist", "produksi"].includes(cur)) ? "page" : null} onClick=${() => KB.go(k)}><${KB.Icon} n=${i}/>${l}${k === "antrian" && antre ? html`<span class="badge">${antre}</span>` : ""}</button>`)}</nav>
     <${KB.ConfirmHost}/><${KB.ToastHost}/>
   </div>`;
 };

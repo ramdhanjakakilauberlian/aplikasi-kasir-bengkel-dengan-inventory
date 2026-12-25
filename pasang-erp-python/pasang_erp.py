@@ -69,6 +69,16 @@ NGINX = [
      "        proxy_set_header X-Forwarded-Proto $scheme;\n"
      "    }\n\n"
      "    # Alamat pendek ke halaman login admin\n"),
+    # Customer queue page opened from the QR poster (added later; inserted before the ERP block so both stay intact).
+    ("    # ERP Kilau Berlian dan tombol Kelola Website: dilayani server.py\n",
+     "    # Antrian pelanggan (QR di bengkel): dilayani server.py\n"
+     "    location ^~ /antri {\n"
+     "        proxy_pass http://127.0.0.1:8000;\n"
+     "        proxy_set_header Host $host;\n"
+     "        proxy_set_header X-Real-IP $remote_addr;\n"
+     "        proxy_set_header X-Forwarded-Proto $scheme;\n"
+     "    }\n\n"
+     "    # ERP Kilau Berlian dan tombol Kelola Website: dilayani server.py\n"),
 ]
 
 
@@ -102,7 +112,7 @@ def ubah(nama, daftar, pasang, wajib=True):
     crlf = "\r\n" in s
     t = s.replace("\r\n", "\n")
     awal = t
-    for old, new in daftar:
+    for old, new in (daftar if pasang else list(reversed(daftar))):  # undo in reverse order
         # "new" always contains the installed text, so its presence alone tells the state
         if (new in t) == pasang:
             continue                      # already in the wanted state

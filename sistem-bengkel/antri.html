@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#111114">
+<title>Ambil Antrian · Bengkel Kilau Berlian</title>
+<link rel="icon" href="/antri/logo.png">
+<style>
+:root{--ink:#18181b;--muted:#52525b;--line:#e4e4e7;--bg:#f4f4f5;--acc:#e0312f;--acc7:#c8221f;--ok:#15803d;--okbg:#dcfce7;--bad:#b91c1c;--badbg:#fef2f2;--dark:#111114}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Plus Jakarta Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+header{background:var(--dark);color:#fff;padding:18px 20px 22px;padding-top:max(18px,env(safe-area-inset-top))}
+.brand{display:flex;align-items:center;gap:12px;max-width:520px;margin:0 auto}
+.brand img{width:48px;height:48px;border-radius:50%;background:#fff;object-fit:contain}
+.brand b{display:block;font-size:19px;letter-spacing:.04em}
+.brand b span{color:var(--acc)}
+.brand small{color:#a1a1aa;font-size:13px}
+main{max-width:520px;margin:-10px auto 0;padding:0 14px 40px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 4px 12px -2px rgba(17,17,20,.08)}
+h1{font-size:22px;margin:0 0 4px}
+p.sub{color:var(--muted);margin:0 0 18px;font-size:15px}
+label{display:block;font-weight:600;font-size:14px;margin:14px 0 6px}
+label i{color:var(--acc);font-style:normal}
+input,select,textarea{width:100%;font:inherit;font-size:16px;padding:12px 14px;border:1.5px solid #d4d4d8;border-radius:12px;background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 3px rgba(37,99,235,.18)}
+textarea{min-height:84px;resize:vertical}
+.mono{font-family:ui-monospace,"JetBrains Mono",Consolas,monospace;letter-spacing:.06em;text-transform:uppercase}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+button{font:inherit;cursor:pointer}
+.btn{display:block;width:100%;margin-top:20px;padding:15px;border:0;border-radius:14px;background:var(--acc);color:#fff;font-weight:700;font-size:17px}
+.btn:active{background:var(--acc7)}
+.btn[disabled]{opacity:.6}
+.btn.ghost{background:#fff;color:var(--ink);border:1.5px solid #d4d4d8;font-weight:600;font-size:15px;padding:12px;margin-top:12px}
+.err{background:var(--badbg);color:var(--bad);border-radius:12px;padding:12px 14px;margin-top:14px;font-size:14px}
+.tiket{text-align:center}
+.tiket .lbl{color:var(--muted);font-weight:600;font-size:14px;letter-spacing:.06em;text-transform:uppercase}
+.tiket .no{font-size:88px;font-weight:800;line-height:1;margin:8px 0 6px;letter-spacing:-.02em}
+.tiket .no span{color:var(--acc)}
+.tiket .info{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0 4px;text-align:left}
+.tiket .info div{background:var(--bg);border-radius:12px;padding:10px 12px}
+.tiket .info small{display:block;color:var(--muted);font-size:12px}
+.tiket .info b{font-size:15px;overflow-wrap:anywhere}
+.status{border-radius:14px;padding:14px;margin-top:16px;font-weight:600}
+.status.tunggu{background:#fef3c7;color:#92400e}
+.status.panggil{background:var(--acc);color:#fff;font-size:19px;animation:kedip 1.2s ease-in-out infinite}
+.status.selesai{background:var(--okbg);color:var(--ok)}
+.status.batal{background:var(--badbg);color:var(--bad)}
+@keyframes kedip{50%{opacity:.75}}
+@media (prefers-reduced-motion:reduce){.status.panggil{animation:none}}
+.foot{color:var(--muted);font-size:13px;text-align:center;margin-top:18px}
+.foot a{color:inherit}
+</style>
+</head>
+<body>
+<header><div class="brand"><img src="/antri/logo.png" alt="Logo Kilau Berlian"><div><b>KILAU BERLIA<span>N</span></b><small>Bengkel mobil · Antrian online</small></div></div></header>
+<main>
+  <section class="card" id="form-box">
+    <h1>Ambil nomor antrian</h1>
+    <p class="sub">Isi data di bawah, lalu tunggu nomor Anda dipanggil. Halaman ini akan memberi tahu saat giliran Anda tiba.</p>
+    <form id="f" novalidate>
+      <label for="nama">Nama <i>*</i></label>
+      <input id="nama" name="nama" autocomplete="name" maxlength="60" required>
+      <label for="telp">No. HP / WhatsApp <i>*</i></label>
+      <input id="telp" name="telp" type="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="0812…" required>
+      <label for="nopol">Nomor polisi <i>*</i></label>
+      <input id="nopol" name="nopol" class="mono" maxlength="12" placeholder="KT 1234 AB" autocapitalize="characters" required>
+      <label for="mobil">Merk &amp; tipe mobil</label>
+      <input id="mobil" name="mobil" maxlength="60" placeholder="mis. Toyota Avanza 2019">
+      <label for="layanan">Keperluan</label>
+      <select id="layanan" name="layanan">
+        <option>Servis berkala</option><option>Perbaikan mesin</option><option>Body repair &amp; cat</option><option>Lainnya</option>
+      </select>
+      <label for="keluhan">Keluhan / permintaan</label>
+      <textarea id="keluhan" name="keluhan" maxlength="500" placeholder="mis. ganti oli, AC kurang dingin, bumper depan baret"></textarea>
+      <div class="hp" aria-hidden="true"><label for="situs">Jangan diisi</label><input id="situs" name="situs" tabindex="-1" autocomplete="off"></div>
+      <div class="err" id="err" role="alert" hidden></div>
+      <button class="btn" id="kirim" type="submit">Ambil nomor antrian</button>
+    </form>
+  </section>
+
+  <section class="card tiket" id="tiket-box" hidden aria-live="polite">
+    <div class="lbl">Nomor antrian Anda</div>
+    <div class="no" id="t-no">A-<span>000</span></div>
+    <div class="lbl" id="t-tgl"></div>
+    <div class="status tunggu" id="t-status">Menunggu</div>
+    <div class="info">
+      <div><small>Nomor polisi</small><b id="t-nopol" class="mono"></b></div>
+      <div><small>Nama</small><b id="t-nama"></b></div>
+      <div><small>Keperluan</small><b id="t-layanan"></b></div>
+      <div><small>Diambil</small><b id="t-jam"></b></div>
+    </div>
+    <p class="foot">Tetap buka halaman ini. Jika tertutup, scan QR lagi dengan HP yang sama: nomor Anda tetap tersimpan.</p>
+    <button class="btn ghost" id="baru" type="button" hidden>Ambil antrian baru</button>
+  </section>
+  <p class="foot">Bengkel Kilau Berlian · <a href="/">kilauberlian.com</a></p>
+</main>
+<script>
+(function () {
+  "use strict";
+  var KEY = "kb-antrian", $ = function (id) { return document.getElementById(id); };
+  var timer = null, terakhir = null;
+  var hari = function () { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); };
+  var simpan = function (v) { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch (e) {} };
+  var muat = function () { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { return null; } };
+  var jam = function (ms) { var d = new Date(ms); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); };
+  var tglPanjang = function (s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }); };
+
+  // Prefill from the last visit on this phone (name, phone, plate), never from anyone else.
+  var awal = muat();
+  if (awal && awal.isi) ["nama", "telp", "nopol", "mobil"].forEach(function (k) { if (awal.isi[k]) $(k).value = awal.isi[k]; });
+
+  function tampil(t) {
+    $("form-box").hidden = true; $("tiket-box").hidden = false;
+    $("t-no").innerHTML = "A-<span>" + ("00" + t.no).slice(-3) + "</span>";
+    $("t-tgl").textContent = tglPanjang(t.tgl);
+    $("t-nopol").textContent = t.nopol || ""; $("t-nama").textContent = t.nama || "";
+    $("t-layanan").textContent = t.layanan || ""; $("t-jam").textContent = t.t ? jam(t.t) : "";
+    var st = $("t-status"), selesai = false;
+    if (t.status === "dipanggil") { st.className = "status panggil"; st.textContent = "Giliran Anda! Silakan menuju meja service advisor."; }
+    else if (t.status === "dilayani") { st.className = "status selesai"; st.textContent = "Kendaraan Anda sedang ditangani. Terima kasih!"; selesai = true; }
+    else if (t.status === "batal") { st.className = "status batal"; st.textContent = "Antrian ini dibatalkan. Silakan hubungi petugas bila ada pertanyaan."; selesai = true; }
+    else { st.className = "status tunggu"; st.textContent = t.didepan > 0 ? t.didepan + " pelanggan lagi sebelum Anda" : "Anda berikutnya. Mohon bersiap."; }
+    if (t.status === "dipanggil" && terakhir !== "dipanggil") { try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) {} }
+    terakhir = t.status;
+    $("baru").hidden = !selesai;
+    if (selesai) clearInterval(timer);
+  }
+
+  function pantau(id) {
+    var cek = function () {
+      fetch("/antri/status?id=" + encodeURIComponent(id), { cache: "no-store" }).then(function (r) {
+        if (r.status === 404) { simpan({ isi: (muat() || {}).isi }); clearInterval(timer); kembali(); return null; }
+        return r.ok ? r.json() : null;
+      }).then(function (t) { if (t) tampil(t); }).catch(function () {});
+    };
+    clearInterval(timer); cek(); timer = setInterval(cek, 8000);
+  }
+
+  function kembali() { $("tiket-box").hidden = true; $("form-box").hidden = false; }
+
+  $("baru").addEventListener("click", function () { var v = muat() || {}; simpan({ isi: v.isi }); clearInterval(timer); terakhir = null; kembali(); });
+  $("nopol").addEventListener("input", function (e) { e.target.value = e.target.value.toUpperCase(); });
+
+  $("f").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var err = $("err"), b = $("kirim"), isi = {};
+    ["nama", "telp", "nopol", "mobil", "layanan", "keluhan", "situs"].forEach(function (k) { isi[k] = $(k).value.trim(); });
+    var salah = isi.nama.length < 2 ? "Isi nama Anda." : isi.telp.replace(/\D/g, "").length < 9 ? "Isi nomor HP / WhatsApp yang aktif."
+      : isi.nopol.replace(/[^A-Za-z0-9]/g, "").length < 3 ? "Isi nomor polisi kendaraan." : "";
+    if (salah) { err.textContent = salah; err.hidden = false; return; }
+    err.hidden = true; b.disabled = true; b.textContent = "Mengambil nomor…";
+    fetch("/antri/ambil", { method: "POST", headers: { "Content-Type": "application/json", "X-KB": "1" }, body: JSON.stringify(isi) })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (!x.ok) throw new Error(x.j.error || "Gagal mengambil nomor.");
+        simpan({ id: x.j.id, tgl: x.j.tgl, isi: { nama: isi.nama, telp: isi.telp, nopol: isi.nopol, mobil: isi.mobil } });
+        tampil(x.j); pantau(x.j.id);
+      })
+      .catch(function (ex) { err.textContent = ex.message && ex.message !== "Failed to fetch" ? ex.message : "Koneksi terputus. Periksa internet Anda, lalu coba lagi."; err.hidden = false; })
+      .then(function () { b.disabled = false; b.textContent = "Ambil nomor antrian"; });
+  });
+
+  if (awal && awal.id && awal.tgl === hari()) pantau(awal.id);
+})();
+</script>
+</body>
+</html>

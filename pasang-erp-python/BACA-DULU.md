@@ -67,7 +67,7 @@ python server.py
 - **Diubah sedikit:**
   - `server.py` (4 baris)
   - `index.html` (alur login dan tombol "Kembali ke ERP")
-  - `nginx.conf`
+  - `nginx.conf` (aturan untuk `/erp`, `/kelola-website`, dan `/antri`)
 - **Salinan asli ketiga file itu** disimpan di `kilau-berlian-data\sebelum-erp\`.
 - **Data ERP** disimpan di `kilau-berlian-data\erp.sqlite3`, dan fotonya di `kilau-berlian-data\erp-foto\`.
   - Folder `kilau-berlian-data` ini berada di luar folder website, jadi tidak bisa dibuka pengunjung.
@@ -118,7 +118,7 @@ Ikuti README website seperti biasa, lalu sesuaikan langkah-langkah ini:
    sudo chown -R www-data:www-data /var/www/kilau-berlian-data
    ```
 
-3. **Pasang nginx.** File `nginx.conf` sudah berisi aturan untuk `/erp` dan `/kelola-website`. Salin ulang file itu ke nginx seperti di README, lalu jalankan:
+3. **Pasang nginx.** File `nginx.conf` sudah berisi aturan untuk `/erp`, `/kelola-website`, dan `/antri`. Salin ulang file itu ke nginx seperti di README, lalu jalankan:
 
    ```
    sudo nginx -t && sudo systemctl reload nginx
@@ -149,3 +149,22 @@ python "..\pasang-erp-python\bersihkan_data_uji.py"
 ```
 
 Perintah pertama hanya menampilkan apa yang akan dihapus. Database dicadangkan otomatis ke `kilau-berlian-data\cadangan\` sebelum menghapus.
+
+## Antrian pelanggan lewat QR
+
+Pelanggan yang datang scan poster QR, lalu terbuka halaman `kilauberlian.com/antri` (tanpa login).
+Di situ mereka isi nama, No. HP, nomor polisi, mobil, keperluan, dan keluhan, lalu langsung dapat nomor antrian
+(A-001, A-002, ... mulai lagi dari A-001 setiap hari). Halaman itu memberi tahu otomatis saat nomornya dipanggil.
+
+Di ERP, menu **Antrian**:
+- **Panggil berikutnya**: nomor terkecil yang menunggu dipanggil, HP pelanggan langsung menampilkan "Giliran Anda".
+- **Terima & buat WO**: form "Kendaraan masuk" terbuka dengan data pelanggan sudah terisi. Setelah disimpan, antrian tercatat jadi WO.
+- **Kembalikan** / **Batal**, tombol **WA** untuk memanggil lewat WhatsApp.
+- **Tutup antrian online** (manajer): pelanggan yang scan diminta langsung ke meja service advisor.
+- **Unduh poster QR**: poster A4 siap cetak. Versi PDF ada di folder `poster-antrian` di repo.
+
+Pengaman: satu mobil hanya dapat satu nomor aktif per hari, maksimal 10 permintaan per 10 menit dari satu jaringan,
+dan halaman status hanya menampilkan data tiket milik pelanggan itu sendiri.
+
+**Penting:** QR mengarah ke `https://kilauberlian.com/antri`, jadi baru berfungsi setelah website versi ini
+berjalan di kilauberlian.com (lihat bagian "Di VPS"). Saat uji coba di komputer, buka `http://localhost:8000/antri`.

@@ -14,7 +14,8 @@ Repo ini juga berisi paket untuk menyatukan ERP dengan website kilauberlian.com.
 
 | Folder | Isi |
 |---|---|
-| `sistem-bengkel/` | Kode aplikasi ERP (React 18 + htm, tanpa build step). `index.html` + `js/` + `img/` |
+| `sistem-bengkel/` | Kode aplikasi ERP (React 18 + htm, tanpa build step). `index.html` + `js/` + `img/`, plus `antri.html` (halaman antrian pelanggan) |
+| `poster-antrian/` | Poster QR antrian (PNG dan PDF, A4) dan skrip pembuatnya |
 | `pasang-erp-python/` | Pemasang ERP ke website Python (`server.py`). **Ini yang dipakai sekarang.** Baca `pasang-erp-python/BACA-DULU.md` |
 | `pasang-sosmed/` | Ikon Facebook, Instagram, Threads, TikTok, dan YouTube untuk website. Baca `pasang-sosmed/BACA-DULU.md` |
 | `pasang-erp/` | Versi pemasang untuk website Laravel + Filament (tidak dipakai, disimpan sebagai cadangan) |

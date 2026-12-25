@@ -5,10 +5,12 @@ ERP Kilau Berlian di dalam website (dipanggil oleh server.py, hanya pustaka bawa
     /erp/api          data ERP (SQLite di folder data rahasia: kilau-berlian-data/erp.sqlite3)
     /erp/foto/<id>    foto kendaraan & tanda tangan
     /kelola-website   tombol di ERP -> editor website (/#admin)
+    /antri            halaman antrian untuk pelanggan (tanpa login, dibuka dari QR di bengkel)
 
 Fitur AI (opsional): pip install anthropic, lalu isi variabel lingkungan ANTHROPIC_API_KEY.
 """
 import json, os, re, secrets, sqlite3, sys, threading, time
+from datetime import datetime
 
 ROOT = DATA = APP = FOTO = DBFILE = None
 _sessions = None
@@ -25,6 +27,10 @@ MIME = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8"
 SEG_RE = re.compile(r"^[A-Za-z0-9_\-.]{1,120}$")
 FILE_RE = re.compile(r"^/erp/((?:js|img|vendor)/[A-Za-z0-9_\-.]+|kb-host\.js)$")
 FOTO_RE = re.compile(r"^/erp/foto/([a-f0-9]{16,64})$")
+TIKET_RE = re.compile(r"^[a-f0-9]{20}$")
+LAYANAN = ("Servis berkala", "Perbaikan mesin", "Body repair & cat", "Lainnya")
+_antri_ip = {}        # ip -> [waktu ambil antrian], batas wajar per HP/jaringan
+_antri_lock = threading.Lock()
 
 
 class ErpError(Exception):
@@ -374,6 +380,12 @@ def handle_get(h, path):
             set_web(h, True)          # the editor opens only after this button
             ke(h, "/#admin")
         return True
+    if path in ("/antri", "/antri/"):
+        return antri_halaman(h)
+    if path == "/antri/logo.png":
+        return antri_logo(h)
+    if path == "/antri/status":
+        return antri_status(h)
     if path.startswith("/erp-app"):
         h.send_error(404)             # served only through /erp/..., behind the login
         return True
@@ -449,6 +461,8 @@ def handle_post(h, path):
         h.send_header("Content-Length", "0")
         h.end_headers()
         return True
+    if path == "/antri/ambil":
+        return antri_ambil(h)
     if not path.startswith("/erp/api"):
         return False
     if not h.same_origin():
@@ -504,4 +518,154 @@ def handle_post(h, path):
         sys.stderr.write("ERP ERROR %s: %r\n" % (path, e))
         msg = "Layanan AI sedang tidak bisa dihubungi. Coba lagi nanti." if path.endswith("/ai") else "Terjadi kesalahan di server."
         h.json_out(502 if path.endswith("/ai") else 500, {"error": msg})
+    return True
+
+
+
+# ---------------------------------------------------------------- antrian pelanggan (publik, tanpa login)
+def _hari():
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def _teks(v, n):
+    v = re.sub(r"[\x00-\x1f\x7f<>]", " ", str(v or "")).strip()
+    return re.sub(r"\s+", " ", v)[:n]
+
+
+def _nopol(v):
+    v = re.sub(r"[^A-Z0-9 ]", "", str(v or "").upper())
+    return re.sub(r"\s+", " ", v).strip()[:12]
+
+
+def _tiket_publik(d, ahead):
+    """Only what the customer's own phone needs: never other customers' data."""
+    return {"no": d.get("no"), "kode": d.get("kode"), "tgl": d.get("tgl"), "status": d.get("status"),
+            "nopol": d.get("nopol"), "nama": d.get("nama"), "layanan": d.get("layanan"), "t": d.get("t"),
+            "didepan": ahead, "dipanggil": d.get("tPanggil")}
+
+
+def _didepan(d):
+    """Customers still waiting today with a smaller number."""
+    n = 0
+    for (data,) in _db.execute("SELECT data FROM docs WHERE parent='antrian'"):
+        x = json.loads(data)
+        if x.get("tgl") == d.get("tgl") and x.get("status") == "menunggu" and (x.get("no") or 0) < (d.get("no") or 0):
+            n += 1
+    return n
+
+
+def antri_halaman(h):
+    try:
+        with open(os.path.join(APP, "antri.html"), "rb") as f:
+            body = f.read()
+    except OSError:
+        kirim(h, 503, "Halaman antrian belum terpasang.".encode(), "text/plain; charset=utf-8")
+        return True
+    kirim(h, 200, body, "text/html; charset=utf-8", {"Cache-Control": "no-cache", "X-Frame-Options": "DENY"})
+    return True
+
+
+def antri_logo(h):
+    try:
+        with open(os.path.join(APP, "img", "logo-v2.png"), "rb") as f:
+            kirim(h, 200, f.read(), "image/png", {"Cache-Control": "public, max-age=86400"})
+    except OSError:
+        h.send_error(404)
+    return True
+
+
+def antri_status(h):
+    from urllib.parse import parse_qs
+    q = parse_qs(h.path.split("?", 1)[1] if "?" in h.path else "")
+    tid = (q.get("id") or [""])[0]
+    if not TIKET_RE.match(tid):
+        h.json_out(404, {"error": "Tiket tidak ditemukan."})
+        return True
+    with _dblock:
+        r = _db.execute("SELECT data FROM docs WHERE path=?", ("antrian/" + tid,)).fetchone()
+        if not r:
+            h.json_out(404, {"error": "Tiket tidak ditemukan."})
+            return True
+        d = json.loads(r[0])
+        out = _tiket_publik(d, _didepan(d) if d.get("status") == "menunggu" else 0)
+    h.json_out(200, out)
+    return True
+
+
+def antri_ambil(h):
+    if not h.same_origin():
+        h.json_out(403, {"error": "Permintaan ditolak. Buka halaman antrian dari QR di bengkel."})
+        return True
+    try:
+        body = json.loads(h.read_body(8 * 1024) or b"{}")
+    except Exception:
+        h.json_out(400, {"error": "Data tidak valid."})
+        return True
+    if not isinstance(body, dict):
+        h.json_out(400, {"error": "Data tidak valid."})
+        return True
+    if body.get("situs"):          # hidden field: filled only by spam bots
+        h.json_out(400, {"error": "Data tidak valid."})
+        return True
+    nama, telp, nopol = _teks(body.get("nama"), 60), re.sub(r"[^\d+]", "", str(body.get("telp") or ""))[:16], _nopol(body.get("nopol"))
+    mobil, keluhan = _teks(body.get("mobil"), 60), _teks(body.get("keluhan"), 500)
+    layanan = body.get("layanan") if body.get("layanan") in LAYANAN else "Lainnya"
+    if len(nama) < 2:
+        return _tolak(h, "Isi nama Anda.")
+    if len(re.sub(r"\D", "", telp)) < 9:
+        return _tolak(h, "Isi nomor HP / WhatsApp yang aktif.")
+    if len(nopol.replace(" ", "")) < 3:
+        return _tolak(h, "Isi nomor polisi kendaraan.")
+
+    ip, now = h.client_ip(), time.time()
+    with _antri_lock:
+        for k in [k for k, v in _antri_ip.items() if not v or now - v[-1] > 3600]:
+            _antri_ip.pop(k, None)
+        jejak = [t for t in _antri_ip.get(ip, []) if now - t < 600]
+        if len(jejak) >= 10:
+            return _tolak(h, "Terlalu banyak permintaan dari jaringan ini. Coba lagi beberapa menit lagi, atau minta bantuan petugas.", 429)
+        jejak.append(now)
+        _antri_ip[ip] = jejak
+
+    hari = _hari()
+    with _dblock:
+        r = _db.execute("SELECT data FROM docs WHERE path='cfg/toko'").fetchone()
+        if r and json.loads(r[0]).get("antrianTutup"):
+            return _tolak(h, "Antrian online sedang ditutup. Silakan langsung ke meja service advisor.", 403)
+        # The same vehicle already waiting today: show its ticket again instead of a second number.
+        for doc_id, data in _db.execute("SELECT doc_id, data FROM docs WHERE parent='antrian'"):
+            x = json.loads(data)
+            if x.get("tgl") == hari and x.get("nopol") == nopol and x.get("status") in ("menunggu", "dipanggil"):
+                out = _tiket_publik(x, _didepan(x) if x.get("status") == "menunggu" else 0)
+                out.update({"id": doc_id, "lama": True})
+                h.json_out(200, out)
+                return True
+        if _db.execute("SELECT COUNT(*) FROM docs WHERE parent='antrian' AND data LIKE ?", ('%"tgl":"' + hari + '"%',)).fetchone()[0] >= 500:
+            return _tolak(h, "Antrian hari ini sudah penuh. Silakan ke meja service advisor.", 429)
+        tid = secrets.token_hex(10)
+        seq = "seq/ANTRI-" + hari.replace("-", "")
+        _db.execute("BEGIN IMMEDIATE")
+        try:
+            r = _db.execute("SELECT data FROM docs WHERE path=?", (seq,)).fetchone()
+            n = (json.loads(r[0]).get("n", 0) if r else 0) + 1
+            d = {"no": n, "kode": "A-%03d" % n, "tgl": hari, "t": int(now * 1000), "nama": nama, "telp": telp, "nopol": nopol,
+                 "mobil": mobil, "layanan": layanan, "keluhan": keluhan, "status": "menunggu", "sumber": "qr"}
+            rv = _naik_rev()
+            for path, data in ((seq, {"n": n}), ("antrian/" + tid, d)):
+                seg = path.split("/")
+                _db.execute("INSERT INTO docs (path, parent, doc_id, data, rev, updated) VALUES (?,?,?,?,?,?) "
+                            "ON CONFLICT(path) DO UPDATE SET data=excluded.data, rev=excluded.rev, updated=excluded.updated",
+                            (path, seg[0], seg[1], _enc(data), rv, now))
+            _db.execute("COMMIT")
+        except Exception:
+            _db.execute("ROLLBACK")
+            raise
+        out = _tiket_publik(d, _didepan(d))
+    out["id"] = tid
+    h.json_out(200, out)
+    return True
+
+
+def _tolak(h, msg, code=400):
+    h.json_out(code, {"error": msg})
     return True
