@@ -184,7 +184,7 @@ const App = () => {
   const antre = KB.antrianHariIni(s).filter(a => a.status === "menunggu").length;
   return html`<div class="shell">
     <nav class="rail" aria-label="Menu utama">
-      <div class="logo"><img class="mark" src="img/logo-v2.png" alt="Logo Kilau Berlian"/><div class="brandtxt">KILAU BERLIA<b>N</b><small>Sistem Bengkel</small></div></div>
+      <div class="logo"><img class="mark" src="img/logo-v2.png" alt="Logo Kilau Berlian"/><div class="brandtxt"><span class="wmk" role="img" aria-label="Kilau Berlian"><i></i></span><small>Sistem Bengkel</small></div></div>
       ${NAV.map(([k, l, i], idx) => k === "sep" ? html`<div key=${"s" + idx} class="navsep">${l}</div>` : html`<button key=${k} class="navbtn" aria-current=${cur === k ? "page" : null} onClick=${() => KB.go(k)}><${KB.Icon} n=${i}/>${l}${k === "wolist" && waiting ? html`<span class="badge" title="menunggu persetujuan">${waiting}</span>` : ""}${k === "antrian" && antre ? html`<span class="badge" title="pelanggan menunggu">${antre}</span>` : ""}</button>`)}
       ${KB.isManajer() && KB.adminWeb() && html`<div class="navsep">Website</div>`}<${KelolaWeb} cls="navbtn"/><${Keluar} cls="navbtn"/>
       <div class="who"><span class="av" aria-hidden="true">${((s.me && s.me.name) || "P").trim().charAt(0).toUpperCase()}</span><span><b>${s.me && s.me.name ? s.me.name : "Pengguna"}</b>${s.role === "manajer" ? "Manajer" : "Staf"}${!s.canWrite ? " · hanya lihat" : ""}</span></div>
@@ -192,7 +192,7 @@ const App = () => {
     <main class="main">
       ${!s.canWrite && html`<div class="note warn" style="max-width:1240px;margin:0 auto 12px">Anda hanya bisa melihat. Minta pemilik memberi akses Contributor agar bisa mencatat.</div>`}
       ${s.error && html`<div class="note bad" style="max-width:1240px;margin:0 auto 12px">${s.error}</div>`}
-      <div class="mtop"><img class="mark" src="img/logo-v2.png" alt="Logo Kilau Berlian"/><div class="brandtxt">KILAU BERLIA<b>N</b><small>Sistem Bengkel</small></div></div>
+      <div class="mtop"><img class="mark" src="img/logo-v2.png" alt="Logo Kilau Berlian"/><div class="brandtxt"><span class="wmk" role="img" aria-label="Kilau Berlian"><i></i></span><small>Sistem Bengkel</small></div></div>
       ${page}
     </main>
     <nav class="bottombar" aria-label="Menu cepat">${[["beranda", "Beranda", "home"], ["antrian", "Antrian", "queue"], ["wolist", "WO", "wo"], ["produksi", "Produksi", "board"], ["menu", "Lainnya", "more"]].map(([k, l, i]) => html`<button key=${k} aria-current=${cur === k || (k === "menu" && !["beranda", "antrian", "wolist", "produksi"].includes(cur)) ? "page" : null} onClick=${() => KB.go(k)}><${KB.Icon} n=${i}/>${l}${k === "antrian" && antre ? html`<span class="badge">${antre}</span>` : ""}</button>`)}</nav>

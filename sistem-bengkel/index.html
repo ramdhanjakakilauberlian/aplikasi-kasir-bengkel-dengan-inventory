@@ -107,6 +107,10 @@ a{color:var(--action)}
 img.mark{width:48px;height:48px;flex:none;display:block;border-radius:50%;box-shadow:0 0 0 1px var(--line)}
 .brandtxt{font:800 15px/1.1 var(--font-sans);letter-spacing:.04em;color:var(--brand-900)}
 .brandtxt b{color:var(--accent-400);font-weight:800}
+/* Wordmark identical to the website: the letter shapes are a mask, the red box shows only through the N */
+.wmk{display:block;position:relative;height:13px;aspect-ratio:768/76;background:var(--brand-900);-webkit-mask:url(img/wordmark.png) 0 0/100% 100% no-repeat;mask:url(img/wordmark.png) 0 0/100% 100% no-repeat}
+.wmk i{position:absolute;left:91.797%;top:6.579%;width:7.943%;height:88.158%;background:var(--accent-400)}
+.brandtxt small{margin-top:6px!important}
 .brandtxt small{display:block;margin-top:4px;font:600 10px/1 var(--font-sans);letter-spacing:.2em;color:var(--ink-subtle);text-transform:uppercase}
 .navbtn{text-decoration:none;display:flex;align-items:center;gap:12px;border:0;background:none;padding:0 14px;min-height:42px;border-radius:var(--radius-pill);cursor:pointer;text-align:left;font:600 14px/20px var(--font-sans);color:var(--ink-muted);width:100%;transition:background-color .15s var(--ease)}
 .navbtn:hover{background:var(--surface-alt);color:var(--brand-900)}
