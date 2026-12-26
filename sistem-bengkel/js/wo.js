@@ -364,7 +364,9 @@ const WOMenu = ({ wo }) => {
       KB.toast("WO dibatalkan");
     } catch (e) { KB.err(e); }
   };
+  const keLink = () => { KB.go("wo", { id: wo.id, tab: "ringkasan" }); setTimeout(() => { const el = document.getElementById("panel-pantau"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150); };
   return html`<div class="row">
+    ${(KB.isActive(wo) || wo.status === "diserahkan") && html`<button class="btn" onClick=${keLink} title="Kirim link agar pelanggan bisa memantau pengerjaan dari HP"><${KB.Icon} n="wa"/>Link pantau</button>`}
     ${(wo.items || []).length > 0 && html`<button class="btn" onClick=${() => setDoc({ t: "Estimasi " + wo.no, x: KB.docEstimasi(wo), f: "Estimasi-" + wo.no + ".txt", mk: c => KB.docAt(c, KB.docEstimasi, wo) })} title="Lihat, cetak, atau kirim dokumen estimasi"><${KB.Icon} n="print"/>Cetak estimasi</button>`}
     ${wo.invoice && html`<button class="btn" onClick=${() => setDoc({ t: "Invoice " + wo.invoice.no, x: KB.docInvoice(wo), f: wo.invoice.no + ".txt", mk: c => KB.docAt(c, KB.docInvoice, wo) })} title="Lihat, cetak, atau kirim invoice"><${KB.Icon} n="print"/>Cetak invoice</button>`}
     ${s.canWrite && KB.isActive(wo) && !wo.invoice && html`<button class="btn ghost" style="color:var(--danger-600)" onClick=${batal}>Batalkan WO</button>`}
@@ -538,7 +540,7 @@ const PantauPanel = ({ wo }) => {
   };
   const pesanWA = () => "Halo " + (p.nama || "") + ", mobil " + wo.nopol + " sedang kami tangani di " + (s.cfg.nama || "bengkel kami") + ". Anda bisa memantau tahap pengerjaan dan perkiraan selesainya di sini:\n" + url + "\nTerima kasih.";
   if (!aktif) return null;
-  return html`<div class="panel stack" style="gap:12px">
+  return html`<div class="panel stack" id="panel-pantau" style="gap:12px;scroll-margin-top:12px">
     <div class="hd"><div><h2>Halaman pantau pelanggan</h2><p class="muted small">Pelanggan melihat tahap pengerjaan, perkiraan selesai, dan kendala dari HP-nya, tanpa perlu menelepon.</p></div></div>
     ${!url ? (s.canWrite && html`<div><${KB.Btn} cls="pri" onClick=${() => KB.woUpdate(wo, { pantauId: KB.token() }, "Buat link pantau")}>Buat link pantau</${KB.Btn}></div>`) : html`
       <div class="row" style="gap:8px;flex-wrap:wrap">
